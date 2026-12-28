@@ -14,7 +14,7 @@ from app.config import get_settings
 from app.core.celery_app import celery_app
 from app.core.logging import configure_logging
 from app.rag.qdrant import ensure_collection
-from app.services import ingestion, maintenance  # noqa: F401 — registers the tasks
+from app.services import eval_service, ingestion, maintenance  # noqa: F401 — registers the tasks
 
 __all__ = ["celery_app"]
 

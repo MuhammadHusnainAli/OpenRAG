@@ -74,8 +74,45 @@ async def load_policy(
     )
 
 
-def _refuse(message: str) -> ServiceError:
-    return ServiceError(message, code="guardrail_blocked")
+@dataclass(frozen=True)
+class Refusal:
+    message: str            # for the person who asked
+    kind: str = ""          # for the admins' list; empty: not a refusal but a failed check
+    detail: str = ""
+
+
+async def judge_question(
+    policy: Policy, text: str, earlier: list[str]
+) -> tuple[Refusal | None, Usage]:
+    """(why it must not be answered, tokens spent)."""
+    if policy.block_prompt_attacks and (phrase := find_attack(text)):
+        return Refusal(
+            "This message looks like an attempt to change the assistant's rules, so it was not "
+            "sent. Rephrase it and try again.",
+            "prompt_attack", f"“{phrase}”",
+        ), Usage()
+    if not (policy.screen_harm or policy.blocked_topics):
+        return None, Usage()
+    verdict, usage = await screen(
+        text, earlier, harm=policy.screen_harm, topics=policy.blocked_topics
+    )
+    if verdict is None:     # a check that is switched on must not be skipped silently
+        return Refusal(
+            "Your question couldn't be checked, so it was not sent. Try again in a moment."
+        ), usage
+    if verdict.result == "harm":
+        return Refusal(
+            "This can't be answered here. If you or someone else is in danger, contact your "
+            "local emergency services.",
+            "harmful_question", f"“{text[:200]}”",
+        ), usage
+    if verdict.result == "topic" and policy.blocked_topics:
+        message = "This agent doesn't answer questions about that topic."
+        return Refusal(
+            policy.refusal if policy.refusal != REFUSAL else message,
+            "blocked_topic", f"{verdict.topic or 'Topic'}: “{text[:200]}”",
+        ), usage
+    return None, usage
 
 
 async def screen_question(
@@ -88,40 +125,14 @@ async def screen_question(
     earlier: list[str] | None = None,
 ) -> None:
     """Refuses what must not be answered, before anything is stored or sent on."""
-    if policy.block_prompt_attacks and (phrase := find_attack(text)):
-        await events.record(tenant_id, "prompt_attack", f"“{phrase}”", user_id)
-        raise _refuse(
-            "This message looks like an attempt to change the assistant's rules, so it was not "
-            "sent. Rephrase it and try again."
-        )
-    if not (policy.screen_harm or policy.blocked_topics):
+    refusal, usage = await judge_question(policy, text, earlier or [])
+    if usage.total_tokens:      # paid for also when the question is refused
+        async with tenant_session(tenant_id) as db:
+            await budget.charge(db, payer_id, usage.total_tokens)
+            await db.commit()
+    if refusal is None:
         return
-    verdict, usage = await screen(
-        text, earlier or [], harm=policy.screen_harm, topics=policy.blocked_topics
-    )
-    await _charge(tenant_id, payer_id, usage)
-    if verdict is None:     # a check that is switched on must not be skipped silently
-        raise ServiceError(
-            "Your question couldn't be checked, so it was not sent. Try again in a moment.",
-            code="guardrail_unavailable", status_code=503,
-        )
-    if verdict.result == "harm":
-        await events.record(tenant_id, "harmful_question", f"“{text[:200]}”", user_id)
-        raise _refuse(
-            "This can't be answered here. If you or someone else is in danger, contact your "
-            "local emergency services."
-        )
-    if verdict.result == "topic" and policy.blocked_topics:
-        await events.record(
-            tenant_id, "blocked_topic", f"{verdict.topic or 'Topic'}: “{text[:200]}”", user_id
-        )
-        raise _refuse(
-            policy.refusal if policy.refusal != REFUSAL
-            else "This agent doesn't answer questions about that topic."
-        )
-
-
-async def _charge(tenant_id: uuid.UUID, payer_id: uuid.UUID, usage: Usage) -> None:
-    async with tenant_session(tenant_id) as db:     # also when the question is refused
-        await budget.charge(db, payer_id, usage.total_tokens)
-        await db.commit()
+    if not refusal.kind:
+        raise ServiceError(refusal.message, code="guardrail_unavailable", status_code=503)
+    await events.record(tenant_id, refusal.kind, refusal.detail, user_id)
+    raise ServiceError(refusal.message, code="guardrail_blocked")

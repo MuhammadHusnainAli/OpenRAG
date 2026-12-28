@@ -20,7 +20,9 @@ celery_app = Celery(
     "openrag",
     broker=_settings.rabbitmq_url,
     backend=None,
-    include=["app.services.ingestion", "app.services.maintenance"],
+    include=[
+        "app.services.ingestion", "app.services.maintenance", "app.services.eval_service"
+    ],
 )
 
 celery_app.conf.update(

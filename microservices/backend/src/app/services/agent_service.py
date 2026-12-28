@@ -34,6 +34,7 @@ from app.data.repositories import documents as doc_repo
 from app.data.repositories import users as user_repo
 from app.guardrails.policy import AgentGuardrails
 from app.rag.qdrant import delete_by_agent, delete_by_document
+from app.services import eval_service
 from app.services.document_service import QUEUE_UNAVAILABLE
 from app.services.errors import Conflict, NotFound, ServiceError, UploadError
 from app.services.ingestion import INGEST_AGENT_TASK
@@ -87,9 +88,12 @@ async def update_agent(
     *,
     name: str | None = None,
     description: str | None = None,
+    min_score: int | None = None,
 ) -> Agent:
     if name is not None:
         agent.name = name
+    if min_score is not None:
+        agent.min_score = min_score
     if description is not None:
         agent.description = description
     await db.flush()
@@ -295,6 +299,8 @@ async def deploy(
     if mode == "live" and await agent_repo.has_unindexed_documents(db, draft.id):
         # going live now would swap a working version for one with missing knowledge
         raise Conflict("Knowledge is still being processed. Try again once it is ready.")
+    if mode == "live":
+        await eval_service.require_passing(db, agent, draft)
 
     parent = (
         await agent_repo.get_version(db, draft.parent_version_id)
@@ -319,6 +325,7 @@ async def promote(db: AsyncSession, agent: Agent, version_id: str) -> AgentVersi
     version = await get_version_or_404(db, agent, version_id)
     if version.version_number is None:
         raise Conflict("Only a published version can be made default.")
+    await eval_service.require_passing(db, agent, version)
     version.status = AgentVersionStatus.live
     agent.default_version_id = version.id
     await db.flush()

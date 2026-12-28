@@ -114,7 +114,7 @@ async def update_agent(
 ):
     agent = await agent_service.get_owned_or_404(db, agent_id, user)
     return await agent_service.update_agent(
-        db, agent, name=body.name, description=body.description
+        db, agent, name=body.name, description=body.description, min_score=body.min_score
     )
 
 

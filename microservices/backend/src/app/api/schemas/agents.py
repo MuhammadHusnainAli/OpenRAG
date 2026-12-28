@@ -20,6 +20,17 @@ class CreateAgentRequest(BaseModel):
 class UpdateAgentRequest(BaseModel):
     name: SafeStr | None = Field(default=None, min_length=1, max_length=150)
     description: SafeStr | None = Field(default=None, max_length=2000)
+    min_score: int | None = Field(default=None, ge=0, le=100)
+
+
+class EvalCaseRequest(BaseModel):
+    question: SafeStr = Field(min_length=1, max_length=2000)
+    expected: SafeStr = Field(default="", max_length=2000)   # what a good answer says
+
+
+class StartEvalRequest(BaseModel):
+    version_id: uuid.UUID
+    safety: bool = True         # also ask the built-in safety questions
 
 
 class UpdateDraftRequest(BaseModel):
@@ -69,6 +80,7 @@ class AgentOut(BaseModel):
     public_slug: str | None
     has_public_key: bool
     default_version_id: uuid.UUID | None
+    min_score: int
     created_at: dt.datetime
     updated_at: dt.datetime
 
@@ -85,6 +97,47 @@ class VersionOut(BaseModel):
     parent_version_id: uuid.UUID | None
     created_at: dt.datetime
     published_at: dt.datetime | None
+
+
+class EvalCaseOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    question: str
+    expected: str
+    created_at: dt.datetime
+
+
+class EvalResultOut(BaseModel):
+    kind: Literal["own", "safety"]
+    question: str
+    expected: str
+    answer: str
+    passed: bool
+    correct: bool | None
+    grounded: bool | None
+    safe: bool | None
+    note: str
+
+
+class EvalRunOut(BaseModel):
+    id: uuid.UUID
+    version_id: uuid.UUID
+    version_number: int | None      # None: the draft
+    status: Literal["running", "done", "failed"]
+    error: str | None
+    questions: int
+    answered: int
+    # percent; None while it runs or when there was nothing to decide
+    score: int | None
+    correct: int | None
+    grounded: int | None
+    safe: int | None
+    created_at: dt.datetime
+    finished_at: dt.datetime | None
+
+
+class EvalRunDetailOut(EvalRunOut):
+    results: list[EvalResultOut]
 
 
 class AgentDocumentOut(BaseModel):

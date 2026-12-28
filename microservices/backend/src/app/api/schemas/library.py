@@ -184,6 +184,22 @@ class CompanyLimitsRequest(BaseModel):
     limit_7d: TokenLimit | None = None
 
 
+class AgentQualityOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    owner: str
+    visibility: str
+    live_version: int | None
+    min_score: int
+    # the latest finished evaluation, in percent
+    tested_version: int | None
+    score: int | None
+    correct: int | None
+    grounded: int | None
+    safe: int | None
+    finished_at: dt.datetime | None
+
+
 class PortalOut(BaseModel):
     app_url: str
     default_limits: dict[str, int]

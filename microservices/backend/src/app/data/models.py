@@ -388,6 +388,8 @@ class Agent(Base):
     public_slug: Mapped[str | None] = mapped_column(String(64), unique=True)
     public_key_hash: Mapped[str | None] = mapped_column(String(64))
     default_version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    # percent of an evaluation a version has to pass to go live; 0 = none needed
+    min_score: Mapped[int] = mapped_column(SmallInteger, default=0)
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -432,6 +434,61 @@ class AgentVersion(Base):
     documents: Mapped[list[AgentDocument]] = relationship(
         back_populates="version", cascade="all, delete-orphan"
     )
+
+
+class EvalCase(Base):
+    """A question an agent is tested with."""
+
+    __tablename__ = "eval_cases"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = _tenant_id()
+    agent_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"))
+    question: Mapped[str] = mapped_column(Text)
+    expected: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class EvalRun(Base):
+    __tablename__ = "eval_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = _tenant_id()
+    agent_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"))
+    version_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("agent_versions.id", ondelete="CASCADE")
+    )
+    started_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(10), default="running")
+    error: Mapped[str | None] = mapped_column(Text)
+    plan: Mapped[list[dict]] = mapped_column(JSONB)     # [{question, expected, kind}]
+    score: Mapped[int | None] = mapped_column(SmallInteger)
+    correct: Mapped[int | None] = mapped_column(SmallInteger)
+    grounded: Mapped[int | None] = mapped_column(SmallInteger)
+    safe: Mapped[int | None] = mapped_column(SmallInteger)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class EvalResult(Base):
+    __tablename__ = "eval_results"
+
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("eval_runs.id", ondelete="CASCADE"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    tenant_id: Mapped[uuid.UUID] = _tenant_id()
+    answer: Mapped[str] = mapped_column(Text)
+    passed: Mapped[bool] = mapped_column(Boolean)
+    correct: Mapped[bool | None] = mapped_column(Boolean)
+    grounded: Mapped[bool | None] = mapped_column(Boolean)
+    safe: Mapped[bool | None] = mapped_column(Boolean)
+    note: Mapped[str] = mapped_column(Text, default="")
 
 
 class AgentDocument(Base):

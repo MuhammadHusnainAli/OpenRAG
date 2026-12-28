@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas.library import (
+    AgentQualityOut,
     CompanyLimitsRequest,
     CompanyOut,
     CorrectionRequest,
@@ -40,7 +41,7 @@ from app.core.deps import (
 from app.data.catalog import GroupBy
 from app.data.repositories import feedback as feedback_repo
 from app.data.repositories import tenants as tenant_repo
-from app.services import admin_service, budget, feedback_service, tenant_service
+from app.services import admin_service, budget, eval_service, feedback_service, tenant_service
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -176,6 +177,12 @@ async def guardrails(
     db: AsyncSession = DB,
 ):
     return await admin_service.guardrail_events(db, limit, offset)
+
+
+@router.get("/agents", response_model=list[AgentQualityOut])
+async def agents(_admin=Depends(company_admin), db: AsyncSession = DB):
+    """Every agent in the company and how its latest evaluation went."""
+    return await eval_service.agents_overview(db)
 
 
 #  the server
