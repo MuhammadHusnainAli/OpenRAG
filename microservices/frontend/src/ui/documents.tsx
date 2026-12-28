@@ -42,7 +42,7 @@ export function TotalsTable({ caption, groupLabel, rows, label = (g) => g }: {
       <table className="table totals">
         <caption className="sr">{caption}</caption>
         <thead><tr>
-          <th scope="col">{groupLabel}</th><th scope="col" className="cell-bar">Documents</th>
+          <th scope="col">{groupLabel}</th><th scope="col" className="cell-bar cell-num">Documents</th>
           <th scope="col" className="cell-num">Pages</th><th scope="col" className="cell-num">Passages</th>
           <th scope="col" className="cell-num">Size</th>
         </tr></thead>
@@ -51,7 +51,9 @@ export function TotalsTable({ caption, groupLabel, rows, label = (g) => g }: {
             <tr key={r.group}>
               <th scope="row">{label(r.group ?? "All")}</th>
               <td className="cell-bar"><div>
-                <span className="bar-mark" style={{ width: `${(r.documents / most) * 75}%` }} aria-hidden />
+                <span className="bar-track" aria-hidden>
+                  {r.documents > 0 && <span className="bar-mark" style={{ width: `${(r.documents / most) * 100}%` }} />}
+                </span>
                 <span className="num">{count(r.documents)}</span>
               </div></td>
               <td className="cell-num">{count(r.pages)}</td>

@@ -15,6 +15,7 @@ import { GUARDRAILS } from "../ui/guardrails";
 import { AgentChat } from "./AgentChatPage";
 import { AgentQuality } from "./AgentQuality";
 import { FilePick } from "./ChatPage";
+import { AgentMark } from "../ui/Logo";
 import { MenuButton } from "./Shell";
 
 export function AgentPage() {
@@ -36,6 +37,7 @@ export function AgentPage() {
     <div className="builder">
       <header className="bar">
         <MenuButton />
+        <AgentMark />
         <h1 className="bar-title">{agent.data.name}</h1>
         {live ? <Badge tone="good">Version {live.version_number} live</Badge> : <Badge>Not live</Badge>}
         <span className="grow" />

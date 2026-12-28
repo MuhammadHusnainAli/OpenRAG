@@ -30,7 +30,7 @@ export function OverviewTab() {
             <Stat label="Stored files">{formatBytes(sum("size_bytes"))}</Stat>
             <Stat label="People">{count(o.members)}</Stat>
             <Stat label="Questions, 30 days">{count(o.questions_30d)}</Stat>
-            <Stat label="Rated helpful, 30 days">{rated ? `${count(o.helpful_30d)} of ${count(rated)}` : "No ratings"}</Stat>
+            <Stat label="Rated helpful, 30 days">{rated ? `${count(o.helpful_30d)} of ${count(rated)}` : <span className="stat-none">No ratings</span>}</Stat>
             <Stat label="Guardrail events, 30 days">{count(o.guardrails_30d)}</Stat>
           </dl>
           <section className="block"><h2>Where they are</h2>

@@ -1,4 +1,4 @@
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, CornerDownRight } from "lucide-react";
 import { useEffect, useRef } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -44,7 +44,7 @@ export function Evidence({ citations, active, onSelect, fileUrl }: {
               <span className={cx("cite", open && "cite-active")}>{c.n}</span>
               <span className="passage-title">
                 <strong>{c.source}</strong>
-                {place(c) && <span>{place(c)}</span>}
+                {place(c) && <span className="passage-place"><CornerDownRight aria-hidden />{place(c)}</span>}
               </span>
             </button>
             <Quote text={c.text} />
@@ -68,7 +68,7 @@ export function Hits({ hits }: { hits: SearchHit[] }) {
         <li key={`${h.document_id}-${h.chunk_index}`} className="passage passage-open">
           <div className="passage-head">
             <span className="rank">{i + 1}</span>
-            <span className="passage-title"><strong>{h.source}</strong>{place(h) && <span>{place(h)}</span>}</span>
+            <span className="passage-title"><strong>{h.source}</strong>{place(h) && <span className="passage-place"><CornerDownRight aria-hidden />{place(h)}</span>}</span>
           </div>
           <Quote text={h.text} />
         </li>

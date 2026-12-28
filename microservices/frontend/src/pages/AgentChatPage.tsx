@@ -9,6 +9,7 @@ import { clearTurn, startTurn, stopTurn, useLiveTurn } from "../chat/live";
 import { errorText } from "../lib";
 import { withoutLiveTurn } from "../messages";
 import { IconButton, LoadError, Skeleton } from "../ui";
+import { AgentMark } from "../ui/Logo";
 import { MenuButton } from "./Shell";
 
 export function AgentChatPage() {
@@ -21,7 +22,7 @@ export function AgentChatPage() {
   return (
     <AgentChat
       key={conversationId ?? "new"} agentId={id} agent={agent} owned={!!own.data} conversationId={conversationId}
-      header={<><MenuButton /><h1 className="bar-title">{agent?.name ?? "Agent"}</h1>{own.data && <Link to={`/agents/${id}`}>Edit agent</Link>}</>}
+      header={<><MenuButton /><AgentMark /><h1 className="bar-title">{agent?.name ?? "Agent"}</h1>{own.data && <Link to={`/agents/${id}`}>Edit agent</Link>}</>}
     />
   );
 }

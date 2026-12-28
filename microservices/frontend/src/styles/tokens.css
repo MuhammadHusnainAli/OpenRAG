@@ -1,30 +1,49 @@
+/* OpenRAG is signposted like a well-run museum.
+   Teal (#008080) is what you act on and what is live.
+   Violet (#5C4BBA) is what agents and the AI produce: agent identity, research steps, citations.
+   The rail is the sign panel: deep teal ink, white plate for "you are here". */
 :root {
   color-scheme: light;
-  --bg: #ffffff;
-  --bg-side: #eef2ef;
-  --bg-sunken: #f5f8f6;
-  --bg-hover: #e4eae6;
-  --bg-selected: #d8e5de;
-  --border: #d5ddd8;
-  --border-strong: #84938b;
-  --text: #17211d;
-  --text-muted: #53625b;
-  --accent: #1d5b49;
-  --accent-hover: #164a3b;
-  --on-accent: #ffffff;
-  --accent-tint: #e3efe9;
-  /* Yellow means "evidence". Never use it for anything else. */
-  --mark: #ffe27a;
-  --mark-soft: #fff6d1;
-  --mark-line: #c99a00;
-  --on-mark: #2b2300;
-  --danger: #ab2a20;
-  --danger-tint: #fbeae8;
-  --warn: #80550a;
-  --warn-tint: #fbf0dc;
-  --shadow: 0 1px 2px rgb(23 33 29 / 0.06), 0 8px 24px rgb(23 33 29 / 0.12);
+  --bg: #f6f9f9;
+  --surface: #ffffff;
+  --bg-sunken: #eef4f4;
+  --bg-hover: #e6eeee;
+  --bg-selected: #d3e8e7;
+  --border: #d8e3e3;
+  --border-strong: #7b9495;
+  --text: #102526;
+  --text-muted: #4c6465;
 
-  --font: "Hanken Grotesk Variable", system-ui, sans-serif;
+  --accent: #008080;
+  --accent-hover: #006a6a;
+  --accent-text: #006d6d;
+  --on-accent: #ffffff;
+  --accent-tint: #e0f1f0;
+
+  --agent: #5c4bba;
+  --agent-hover: #4a3b9e;
+  --agent-text: #5443b0;
+  --on-agent: #ffffff;
+  --agent-tint: #efedfa;
+  --agent-line: #cfc8f0;
+
+  --rail: #0c3a3b;
+  --rail-hover: #164b4c;
+  --rail-tile: #1b5657;
+  --rail-text: #dcecea;
+  --rail-muted: #93bdba;
+  --rail-plate: #ffffff;
+  --on-rail-plate: #0c3a3b;
+
+  --danger: #b42318;
+  --danger-tint: #fdecea;
+  --warn: #8a5800;
+  --warn-tint: #fcf1d9;
+  --scrim: rgb(6 28 29 / 0.5);
+  --shadow: 0 1px 2px rgb(12 58 59 / 0.06), 0 10px 28px rgb(12 58 59 / 0.12);
+  --shadow-sm: 0 1px 2px rgb(12 58 59 / 0.08);
+
+  --font: "Atkinson Hyperlegible Next Variable", system-ui, sans-serif;
   --font-doc: "Source Serif 4 Variable", Georgia, serif;
   --font-code: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --fs-xs: 0.75rem;
@@ -41,11 +60,11 @@
   --s5: 1.5rem;
   --s6: 2rem;
   --s7: 3rem;
-  --r-sm: 5px;
+  --r-sm: 6px;
   --r: 8px;
-  --r-lg: 12px;
-  --control: 2.25rem;
-  --ease: cubic-bezier(0.22, 0.8, 0.3, 1);
+  --r-lg: 14px;
+  --control: 2.375rem;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --fast: 140ms;
   --slow: 220ms;
   --z-panel: 20;
@@ -56,56 +75,80 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg: #131816;
-    --bg-side: #0d110f;
-    --bg-sunken: #191f1c;
-    --bg-hover: #232b27;
-    --bg-selected: #24382f;
-    --border: #2d3732;
-    --border-strong: #6d7c74;
-    --text: #e5ebe7;
-    --text-muted: #9daba4;
-    --accent: #7cc7a8;
-    --accent-hover: #96d6bb;
-    --on-accent: #0b1a14;
-    --accent-tint: #1b2e26;
-    --mark: #f0cd55;
-    --mark-soft: #332b10;
-    --mark-line: #d9b43c;
-    --on-mark: #2b2300;
-    --danger: #f2958c;
-    --danger-tint: #3a1d1a;
-    --warn: #e6bd74;
+    --bg: #0d1819;
+    --surface: #132223;
+    --bg-sunken: #0a1415;
+    --bg-hover: #1c2f30;
+    --bg-selected: #1b3b3b;
+    --border: #253b3c;
+    --border-strong: #658486;
+    --text: #e3eeed;
+    --text-muted: #9bb4b3;
+    --accent: #008080;
+    --accent-hover: #006e6e;
+    --accent-text: #5ccbc5;
+    --on-accent: #ffffff;
+    --accent-tint: #123433;
+    --agent: #6f5fd0;
+    --agent-hover: #5f4fc6;
+    --agent-text: #b2a7f5;
+    --on-agent: #ffffff;
+    --agent-tint: #221d42;
+    --agent-line: #3d3474;
+    --rail: #082b2c;
+    --rail-hover: #11393a;
+    --rail-tile: #164546;
+    --rail-text: #d2e6e4;
+    --rail-muted: #82aaa7;
+    --rail-plate: #e3f1f0;
+    --on-rail-plate: #071e1f;
+    --danger: #f2978d;
+    --danger-tint: #3b1c19;
+    --warn: #e9bf72;
     --warn-tint: #33270f;
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.5);
+    --scrim: rgb(0 0 0 / 0.6);
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.5);
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
   }
 }
 
 /* same values as above, for the explicit choice */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #131816;
-  --bg-side: #0d110f;
-  --bg-sunken: #191f1c;
-  --bg-hover: #232b27;
-  --bg-selected: #24382f;
-  --border: #2d3732;
-  --border-strong: #6d7c74;
-  --text: #e5ebe7;
-  --text-muted: #9daba4;
-  --accent: #7cc7a8;
-  --accent-hover: #96d6bb;
-  --on-accent: #0b1a14;
-  --accent-tint: #1b2e26;
-  --mark: #f0cd55;
-  --mark-soft: #332b10;
-  --mark-line: #d9b43c;
-  --on-mark: #2b2300;
-  --danger: #f2958c;
-  --danger-tint: #3a1d1a;
-  --warn: #e6bd74;
+  --bg: #0d1819;
+  --surface: #132223;
+  --bg-sunken: #0a1415;
+  --bg-hover: #1c2f30;
+  --bg-selected: #1b3b3b;
+  --border: #253b3c;
+  --border-strong: #658486;
+  --text: #e3eeed;
+  --text-muted: #9bb4b3;
+  --accent: #008080;
+  --accent-hover: #006e6e;
+  --accent-text: #5ccbc5;
+  --on-accent: #ffffff;
+  --accent-tint: #123433;
+  --agent: #6f5fd0;
+  --agent-hover: #5f4fc6;
+  --agent-text: #b2a7f5;
+  --on-agent: #ffffff;
+  --agent-tint: #221d42;
+  --agent-line: #3d3474;
+  --rail: #082b2c;
+  --rail-hover: #11393a;
+  --rail-tile: #164546;
+  --rail-text: #d2e6e4;
+  --rail-muted: #82aaa7;
+  --rail-plate: #e3f1f0;
+  --on-rail-plate: #071e1f;
+  --danger: #f2978d;
+  --danger-tint: #3b1c19;
+  --warn: #e9bf72;
   --warn-tint: #33270f;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.5);
+  --scrim: rgb(0 0 0 / 0.6);
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.5);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
 }
 
 @media (prefers-reduced-motion: reduce) {

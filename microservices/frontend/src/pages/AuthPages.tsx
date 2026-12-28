@@ -31,9 +31,9 @@ function Specimen() {
       <div className="specimen-answer">
         <p className="specimen-q">Can I carry unused leave into next year?</p>
         <p>
-          Yes, up to five days, if your manager approves it before 15 December{"\u00a0"}
-          <span className="cite cite-active">1</span>. Anything above that expires on 31 March{"\u00a0"}
-          <span className="cite">2</span>.
+          Yes, up to five days, if your manager approves it before{" "}
+          <span className="nobr">15 December <span className="cite cite-active">1</span>.</span> Anything above that expires on{" "}
+          <span className="nobr">31 March <span className="cite">2</span>.</span>
         </p>
       </div>
       <blockquote className="specimen-doc">

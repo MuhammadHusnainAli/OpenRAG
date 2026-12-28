@@ -1,10 +1,15 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import {
+  Bot, Building2, ExternalLink, Gauge, LayoutDashboard, LogOut, MessageSquareHeart, PanelLeft, Settings, ShieldCheck, Users, X,
+  type LucideIcon,
+} from "lucide-react";
+import { Tabs } from "radix-ui";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "@openrag/frontend/src/api/client";
 import { queryClient, useMe } from "@openrag/frontend/src/api/queries";
 import type { User } from "@openrag/frontend/src/api/types";
-import { errorText } from "@openrag/frontend/src/lib";
-import { Button, Empty, LoadError, Notice, Skeleton, TabPanel, Tabs, TextField, useToast } from "@openrag/frontend/src/ui";
+import { cx, errorText } from "@openrag/frontend/src/lib";
+import { Button, Empty, IconButton, LoadError, Notice, Skeleton, TextField, useToast } from "@openrag/frontend/src/ui";
 import { Logo } from "@openrag/frontend/src/ui/Logo";
 import { AgentsTab } from "./Agents";
 import { CompaniesTab } from "./Companies";
@@ -54,19 +59,25 @@ function SignIn() {
   );
 }
 
+const TAB_ICONS: Record<string, LucideIcon> = {
+  overview: LayoutDashboard, people: Users, agents: Bot, usage: Gauge, feedback: MessageSquareHeart,
+  guardrails: ShieldCheck, settings: Settings, companies: Building2,
+};
+
 function Administration({ me }: { me: User }) {
   const [params, setParams] = useSearchParams();
   const toast = useToast();
+  const [nav, setNav] = useState(false);
   const appUrl = usePortal().data?.app_url;
+  useEffect(() => {
+    if (!nav) return;
+    const close = (e: KeyboardEvent) => { if (e.key === "Escape") setNav(false); };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [nav]);
   const signOut = () => api("POST", "/api/auth/logout").then(
     () => { queryClient.clear(); queryClient.setQueryData(["me"], null); },
     (e: unknown) => toast(errorText(e), "bad"),
-  );
-  const actions = (
-    <div className="actions">
-      {appUrl && <a className="btn btn-secondary" href={appUrl}>Open OpenRAG</a>}
-      <Button onClick={() => void signOut()}>Sign out</Button>
-    </div>
   );
   const tabs: { value: string; label: string; panel: ReactNode }[] = [
     ...(me.role === "admin" ? [
@@ -81,14 +92,58 @@ function Administration({ me }: { me: User }) {
     ...(me.is_superuser ? [{ value: "companies", label: "All companies", panel: <CompaniesTab /> }] : []),
   ];
   const first = tabs[0];
-  if (!first) return <main className="center"><Empty title="This page is for admins" action={actions}>Ask an admin of {me.company} to change your role.</Empty></main>;
+  if (!first) {
+    return (
+      <main className="center">
+        <Empty title="This page is for admins" action={
+          <div className="actions">
+            {appUrl && <a className="btn btn-secondary" href={appUrl}>Open OpenRAG</a>}
+            <Button onClick={() => void signOut()}>Sign out</Button>
+          </div>
+        }>Ask an admin of {me.company} to change your role.</Empty>
+      </main>
+    );
+  }
   const current = tabs.find((t) => t.value === params.get("tab"))?.value ?? first.value;
+  const choose = (tab: string) => { setParams({ tab }, { replace: true }); setNav(false); };
   return (
-    <main className="admin">
-      <header className="bar"><Logo /><h1 className="bar-title">{me.role === "admin" ? me.company : "Server"}</h1><span className="grow" />{actions}</header>
-      <Tabs label="Administration" value={current} onChange={(tab) => setParams({ tab }, { replace: true })} tabs={tabs}>
-        {tabs.map((t) => <TabPanel key={t.value} value={t.value}><div className="page">{t.panel}</div></TabPanel>)}
-      </Tabs>
-    </main>
+    <Tabs.Root value={current} onValueChange={choose} orientation="vertical" className="shell">
+        <a className="skip" href="#main">Skip to content</a>
+        <nav className={cx("side", nav && "side-open")} aria-label="Administration">
+          <div className="side-top">
+            <Logo />
+            <IconButton label="Close navigation" className="nav-toggle" onClick={() => setNav(false)}><X /></IconButton>
+          </div>
+          <p className="side-label">{me.role === "admin" ? `${me.company} administration` : "Server administration"}</p>
+          <Tabs.List className="side-tabs" aria-label="Sections">
+            {tabs.map((t) => {
+              const Icon = TAB_ICONS[t.value] ?? LayoutDashboard;
+              return (
+                <Tabs.Trigger key={t.value} value={t.value} className="side-link">
+                  <span className={cx("pict", t.value === "agents" && "pict-agent")} aria-hidden><Icon /></span>{t.label}
+                </Tabs.Trigger>
+              );
+            })}
+          </Tabs.List>
+          <div className="side-foot">
+            {appUrl && <a className="side-link" href={appUrl}><span className="pict" aria-hidden><ExternalLink /></span>Open OpenRAG</a>}
+            <button type="button" className="side-link" onClick={() => void signOut()}><span className="pict" aria-hidden><LogOut /></span>Sign out</button>
+          </div>
+        </nav>
+        {nav && <button type="button" className="scrim" aria-label="Close navigation" onClick={() => setNav(false)} />}
+        <main id="main" tabIndex={-1}>
+          {tabs.map((t) => (
+            <Tabs.Content key={t.value} value={t.value} className="admin-panel">
+              <div className="page">
+                <header className="page-head">
+                  <IconButton label="Open navigation" className="nav-toggle" onClick={() => setNav(true)}><PanelLeft /></IconButton>
+                  <h1>{t.label}</h1>
+                </header>
+                {t.panel}
+              </div>
+            </Tabs.Content>
+          ))}
+        </main>
+    </Tabs.Root>
   );
 }

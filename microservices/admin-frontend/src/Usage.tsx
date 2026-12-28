@@ -7,7 +7,7 @@ export function UsageTab() {
   const report = useUsageReport();
   return (
     <>
-      <p className="muted">Tokens per person, counted back from now. Questions to someone's public agents count towards that person. The server's operator sets the limits.</p>
+      <p className="muted page-intro">Tokens per person, counted back from now. Questions to someone's public agents count towards that person. The server's operator sets the limits.</p>
       <Loaded query={report}>{(r) => (
         <div className="table-scroll"><table className="table">
           <caption className="sr">Tokens used per person</caption>

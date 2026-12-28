@@ -14,9 +14,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@openrag/frontend": "*",
-    "@fontsource-variable/hanken-grotesk": "^6.0.1",
+    "@fontsource-variable/atkinson-hyperlegible-next": "^6.0.0",
     "@fontsource-variable/source-serif-4": "^6.0.1",
+    "@openrag/frontend": "*",
     "@tanstack/react-query": "^5.109.0",
     "lucide-react": "^1.96.0",
     "radix-ui": "^1.10.1",

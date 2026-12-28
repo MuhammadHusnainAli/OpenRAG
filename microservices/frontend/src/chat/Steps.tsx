@@ -31,7 +31,7 @@ export function Steps({ steps, live }: { steps: Step[]; live?: boolean }) {
   if (live) return <div aria-live="polite">{list}</div>;
   const failed = steps.filter((s) => s.status === "failed").length;
   return (
-    <details className="trace">
+    <details className="trace trace-agent">
       <summary>
         <ChevronRight aria-hidden />
         {steps.length === 1 ? "1 research step" : `${steps.length} research steps`}

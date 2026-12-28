@@ -6,6 +6,7 @@ import { Composer } from "../chat/Composer";
 import { startTurn, stopTurn, clearTurn, useLiveTurn } from "../chat/live";
 import type { Turn } from "../chat/Transcript";
 import { Button, Empty, Skeleton, TextField } from "../ui";
+import { AgentMark } from "../ui/Logo";
 
 export function PublicAgentPage() {
   const { slug = "" } = useParams();
@@ -54,7 +55,7 @@ export function PublicAgentPage() {
   return (
     <main className="public">
       <ChatView
-        header={<header className="bar"><h1 className="bar-title">{agent.data.name}</h1>
+        header={<header className="bar"><AgentMark /><h1 className="bar-title">{agent.data.name}</h1>
           {agent.data.needs_key && <Button size="sm" variant="ghost" onClick={() => setEntered(false)}>Change key</Button>}</header>}
         messages={turns}
         live={live?.state === "done" ? undefined : live}

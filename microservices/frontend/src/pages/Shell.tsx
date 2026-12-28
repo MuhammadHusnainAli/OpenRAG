@@ -61,9 +61,9 @@ function Sidebar({ user, onClose }: { user: User; onClose: () => void }) {
         <Link to="/" aria-label="OpenRAG, new chat"><Logo /></Link>
         <IconButton label="Close navigation" className="nav-toggle" onClick={onClose}><X /></IconButton>
       </div>
-      <NavLink to="/" end className="side-link"><MessageSquarePlus aria-hidden />New chat</NavLink>
-      <NavLink to="/agents" className="side-link"><Bot aria-hidden />Agents</NavLink>
-      <NavLink to="/library" className="side-link"><Library aria-hidden />Library</NavLink>
+      <NavLink to="/" end className="side-link"><span className="pict" aria-hidden><MessageSquarePlus /></span>New chat</NavLink>
+      <NavLink to="/agents" className="side-link"><span className="pict pict-agent" aria-hidden><Bot /></span>Agents</NavLink>
+      <NavLink to="/library" className="side-link"><span className="pict" aria-hidden><Library /></span>Library</NavLink>
       <div className="history">
         {sessions.isPending && <Skeleton lines={5} />}
         {sessions.error && <LoadError error={errorText(sessions.error)} retry={() => sessions.refetch()} />}
