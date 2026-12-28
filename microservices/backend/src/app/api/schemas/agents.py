@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -17,10 +17,14 @@ class CreateAgentRequest(BaseModel):
     description: SafeStr | None = Field(default=None, max_length=2000)
 
 
+StarterQuestion = Annotated[SafeStr, Field(min_length=1, max_length=200)]
+
+
 class UpdateAgentRequest(BaseModel):
     name: SafeStr | None = Field(default=None, min_length=1, max_length=150)
     description: SafeStr | None = Field(default=None, max_length=2000)
     min_score: int | None = Field(default=None, ge=0, le=100)
+    starter_questions: list[StarterQuestion] | None = Field(default=None, max_length=4)
 
 
 class EvalCaseRequest(BaseModel):
@@ -81,6 +85,7 @@ class AgentOut(BaseModel):
     has_public_key: bool
     default_version_id: uuid.UUID | None
     min_score: int
+    starter_questions: list[str] = []
     created_at: dt.datetime
     updated_at: dt.datetime
 
@@ -165,5 +170,6 @@ class AccessGrantOut(BaseModel):
 class PublicAgentOut(BaseModel):
     name: str
     description: str | None
+    starter_questions: list[str] = []
     needs_key: bool
     is_live: bool

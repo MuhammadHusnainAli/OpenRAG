@@ -1,4 +1,4 @@
-import { Bot, Library, LogOut, MessageSquarePlus, PanelLeft, PanelLeftClose, PanelLeftOpen, Settings, Trash2, X } from "lucide-react";
+import { ArrowLeft, Bot, Library, LogOut, MessageSquarePlus, PanelLeft, PanelLeftClose, PanelLeftOpen, Settings, Trash2, X } from "lucide-react";
 import { DropdownMenu as Menu } from "radix-ui";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -16,11 +16,17 @@ export const MenuButton = () => {
   return <IconButton label="Open navigation" className="nav-toggle" onClick={open}><PanelLeft /></IconButton>;
 };
 
+/** On an agent's own pages the sidebar steps aside; this leads back to the list. */
+export const BackButton = ({ to = "/agents", label = "All agents" }: { to?: string; label?: string }) => (
+  <Link to={to} className="icon-btn back-btn" aria-label={label} title={label}><ArrowLeft /></Link>
+);
+
 export function Shell() {
   const me = useMe();
   const location = useLocation();
   const [nav, setNav] = useState(false);
   const [collapsed, setCollapsed] = useCollapsed();
+  const focus = /^\/agents\/[^/]+/.test(location.pathname);
   useEffect(() => setNav(false), [location.pathname]);
   useEffect(() => {
     if (!nav) return;
@@ -35,11 +41,13 @@ export function Shell() {
   return (
     <NavContext value={() => setNav(true)}>
       <a className="skip" href="#main">Skip to content</a>
-      <div className={cx("shell", collapsed && "shell-collapsed")}>
-        <nav className={cx("side", nav && "side-open")} aria-label="Main">
-          <Sidebar user={me.data} onClose={() => setNav(false)} collapsed={collapsed} onCollapse={() => setCollapsed(!collapsed)} />
-        </nav>
-        {nav && <button type="button" className="scrim" aria-label="Close navigation" onClick={() => setNav(false)} />}
+      <div className={cx("shell", collapsed && "shell-collapsed", focus && "shell-focus")}>
+        {!focus && (
+          <nav className={cx("side", nav && "side-open")} aria-label="Main">
+            <Sidebar user={me.data} onClose={() => setNav(false)} collapsed={collapsed} onCollapse={() => setCollapsed(!collapsed)} />
+          </nav>
+        )}
+        {nav && !focus && <button type="button" className="scrim" aria-label="Close navigation" onClick={() => setNav(false)} />}
         <main id="main" tabIndex={-1}><Outlet /></main>
       </div>
     </NavContext>

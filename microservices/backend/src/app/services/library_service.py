@@ -19,6 +19,7 @@ from app.data.models import DocStatus, Document, User
 from app.data.repositories import documents as doc_repo
 from app.data.repositories import library as library_repo
 from app.rag.qdrant import delete_by_document
+from app.services import folder_service
 from app.services.errors import NotFound, ServiceError, UploadError
 from app.utils.files import (
     UploadRejected,
@@ -46,12 +47,28 @@ async def add_stored(
     return existing, False
 
 
-async def upload(db: AsyncSession, user: User, file: UploadFile) -> tuple[Document, bool]:
+async def upload(
+    db: AsyncSession, user: User, file: UploadFile, folder_id: uuid.UUID | None = None
+) -> tuple[Document, bool]:
+    """A file the library already has stays where it is."""
+    if folder_id is not None:
+        await folder_service.get(db, folder_id)
     try:
         meta = await validate_and_store_library(file, user.tenant_id)
     except UploadRejected as exc:
         raise UploadError(str(exc)) from exc
-    return await add_stored(db, user.id, meta)
+    return await add_stored(db, user.id, {**meta, "folder_id": folder_id})
+
+
+async def move(
+    db: AsyncSession, user: User, document_id: uuid.UUID, folder_id: uuid.UUID | None
+) -> Document:
+    doc = await _changeable(db, user, document_id)
+    if folder_id is not None:
+        await folder_service.get(db, folder_id)
+    doc.folder_id = folder_id
+    await db.flush()
+    return doc
 
 
 async def import_local(db: AsyncSession, user: User, path: str) -> bool:

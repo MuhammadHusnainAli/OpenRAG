@@ -9,8 +9,9 @@ import { clearTurn, startTurn, stopTurn, useLiveTurn } from "../chat/live";
 import { errorText } from "../lib";
 import { withoutLiveTurn } from "../messages";
 import { IconButton, LoadError, Skeleton } from "../ui";
-import { AgentMark } from "../ui/Logo";
-import { MenuButton } from "./Shell";
+import { AgentAvatar } from "../ui/Logo";
+import { Suggestions } from "../chat/Suggestions";
+import { BackButton } from "./Shell";
 
 export function AgentChatPage() {
   const { id = "", conversationId } = useParams();
@@ -22,7 +23,7 @@ export function AgentChatPage() {
   return (
     <AgentChat
       key={conversationId ?? "new"} agentId={id} agent={agent} owned={!!own.data} conversationId={conversationId}
-      header={<><MenuButton /><AgentMark /><h1 className="bar-title">{agent?.name ?? "Agent"}</h1>{own.data && <Link to={`/agents/${id}`}>Edit agent</Link>}</>}
+      header={<><BackButton /><AgentAvatar name={agent?.name ?? "Agent"} /><h1 className="bar-title">{agent?.name ?? "Agent"}</h1><span className="grow" />{own.data && <Link className="btn btn-ghost btn-sm" to={`/agents/${id}`}>Edit agent</Link>}</>}
     />
   );
 }
@@ -80,7 +81,8 @@ export function AgentChat({ agentId, agent, owned, conversationId, versionId, he
       onRetry={ask}
       intro={cid && session.isPending ? <Skeleton lines={4} /> : (
         <><h2>{testing ? "Try the draft" : agent?.name ?? "Ask this agent"}</h2>
-          <p>{testing ? "Ask what your users would ask. Changes you save apply to the next question." : agent?.description ?? `Hi${me?.display_name ? ` ${me.display_name.split(" ")[0]}` : ""}. Ask a question about this agent's documents.`}</p></>
+          <p>{testing ? "Ask what your users would ask. Changes you save apply to the next question." : agent?.description ?? `Hi${me?.display_name ? ` ${me.display_name.split(" ")[0]}` : ""}. Ask a question about this agent's documents.`}</p>
+          <Suggestions questions={agent?.starter_questions} onAsk={ask} /></>
       )}
       composer={
         <Composer placeholder={testing ? "Ask the draft something" : "Ask a question"} streaming={live?.state === "streaming"}

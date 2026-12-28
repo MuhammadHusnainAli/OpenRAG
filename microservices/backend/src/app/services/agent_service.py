@@ -89,7 +89,15 @@ async def update_agent(
     name: str | None = None,
     description: str | None = None,
     min_score: int | None = None,
+    starter_questions: list[str] | None = None,
 ) -> Agent:
+    if starter_questions is not None:
+        # blank and repeated ones dropped, order kept
+        seen: dict[str, None] = {}
+        for q in starter_questions:
+            if (q := q.strip()) and q.lower() not in {k.lower() for k in seen}:
+                seen[q] = None
+        agent.starter_questions = list(seen)
     if name is not None:
         agent.name = name
     if min_score is not None:

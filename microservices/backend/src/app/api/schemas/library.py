@@ -23,8 +23,14 @@ def document_filter(
     uploaded_to: dt.date | None = None,
     mine: bool = False,
     status: DocStatus | None = None,
+    folder: str | None = Query(
+        default=None, pattern=r"^(root|[0-9a-fA-F-]{36})$",
+        description='"root" for the top level, a folder id, or leave out for everywhere',
+    ),
 ) -> DocumentFilter:
-    return DocumentFilter(name, file_type, uploaded_from, uploaded_to, mine, status)
+    return DocumentFilter(
+        name, file_type, uploaded_from, uploaded_to, mine, status, folder=folder
+    )
 
 
 FilterQuery = Annotated[DocumentFilter, Depends(document_filter)]
@@ -33,6 +39,35 @@ FilterQuery = Annotated[DocumentFilter, Depends(document_filter)]
 class LibraryDocumentOut(DocumentOut):
     user_id: uuid.UUID
     origin: Literal["upload", "correction"]
+    folder_id: uuid.UUID | None = None
+
+
+class MoveDocumentRequest(BaseModel):
+    folder_id: uuid.UUID | None         # None: the top level
+
+
+FolderName = Annotated[SafeStr, Field(min_length=1, max_length=120, pattern=r"^[^/\\]+$")]
+
+
+class CreateFolderRequest(BaseModel):
+    name: FolderName
+    parent_id: uuid.UUID | None = None
+
+
+class UpdateFolderRequest(BaseModel):
+    name: FolderName | None = None
+    move: bool = False                  # True: put it inside parent_id (None: the top level)
+    parent_id: uuid.UUID | None = None
+
+
+class FolderOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    parent_id: uuid.UUID | None
+    name: str
+    created_by: uuid.UUID | None
+    documents: int = 0                  # directly inside, not in subfolders
+    created_at: dt.datetime
 
 
 class LibraryUploadOut(LibraryDocumentOut):

@@ -54,6 +54,7 @@ async def public_meta(slug: str, db: AsyncSession = DB):
     return PublicAgentOut(
         name=agent.name,
         description=agent.description,
+        starter_questions=agent.starter_questions or [],
         needs_key=bool(agent.public_key_hash),
         is_live=agent.default_version_id is not None,
     )
@@ -114,7 +115,8 @@ async def update_agent(
 ):
     agent = await agent_service.get_owned_or_404(db, agent_id, user)
     return await agent_service.update_agent(
-        db, agent, name=body.name, description=body.description, min_score=body.min_score
+        db, agent, name=body.name, description=body.description, min_score=body.min_score,
+        starter_questions=body.starter_questions,
     )
 
 

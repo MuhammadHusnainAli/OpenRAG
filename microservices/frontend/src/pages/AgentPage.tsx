@@ -1,4 +1,4 @@
-import { Check, ChevronRight, Circle, Library, ScrollText, Search, ShieldCheck, Trash2 } from "lucide-react";
+import { ChevronRight, Library, MessageCircleQuestion, ScrollText, Search, ShieldCheck, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
@@ -16,7 +16,7 @@ import { AgentChat } from "./AgentChatPage";
 import { AgentQuality } from "./AgentQuality";
 import { FilePick } from "./ChatPage";
 import { AgentAvatar } from "../ui/Logo";
-import { MenuButton } from "./Shell";
+import { BackButton } from "./Shell";
 
 export function AgentPage() {
   const { id = "" } = useParams();
@@ -36,12 +36,9 @@ export function AgentPage() {
   return (
     <div className="builder">
       <header className="bar agent-bar">
-        <MenuButton />
+        <BackButton />
         <AgentAvatar name={agent.data.name} live={!!live} />
-        <div className="agent-title">
-          <h1 className="bar-title">{agent.data.name}</h1>
-          <p>{agent.data.description || "No description yet"}</p>
-        </div>
+        <h1 className="bar-title">{agent.data.name}</h1>
         {live ? <Badge tone="good">Version {live.version_number} live</Badge> : <Badge>Not live</Badge>}
         <span className="grow" />
         {live && <Link className="btn btn-secondary btn-sm" to={`/agents/${id}/chat`}>Open chat</Link>}
@@ -103,22 +100,9 @@ function Build({ agent, draft }: { agent: Agent; draft: Version }) {
   const known = docs.data ?? [];
   const defaultModel = `Server default${models ? ` (${models.default})` : ""}`;
   const ready = known.filter((d) => d.status === "ready").length;
-  const steps: [done: boolean, label: string, detail: string][] = [
-    [!!draft.system_prompt.trim(), "Instructions", draft.system_prompt.trim() ? "Saved" : "Not written yet"],
-    [ready > 0, "Knowledge", ready ? `${ready} ${ready === 1 ? "document" : "documents"} ready` : "No documents yet"],
-    [!!agent.default_version_id, "Live", agent.default_version_id ? "People can use it" : "Deploy when it answers well"],
-  ];
   return (
     <div className="split">
       <DropZone className="split-form" onFiles={addFiles}>
-        <ol className="setup" aria-label="Setup">
-          {steps.map(([done, label, detail]) => (
-            <li key={label} className={cx("setup-step", done && "setup-done")}>
-              <span className="setup-mark" aria-hidden>{done ? <Check /> : <Circle />}</span>
-              <span><strong>{label}</strong><span>{detail}</span></span>
-            </li>
-          ))}
-        </ol>
         <form className="build" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined, { onSuccess: () => toast("Draft saved") }); }}>
           <section className="build-card">
             <header className="build-head">
@@ -188,6 +172,7 @@ function Build({ agent, draft }: { agent: Agent; draft: Version }) {
               <DocumentList docs={known} pending={uploader.pending} basePath={docsPath.agent(agent.id)} />
             )}
         </section>
+        <Suggested key={agent.starter_questions.join("\n")} agent={agent} />
         {ready > 0 && <Retrieval agentId={agent.id} versionId={draft.id} />}
       </DropZone>
       <div className="split-chat">
@@ -201,6 +186,45 @@ const STARTERS: [label: string, text: string][] = [
   ["HR helper", "You help employees understand our HR policies: leave, benefits, travel and expenses. Answer in two or three short sentences, name the policy and section, and say who to contact when the documents don't cover a question."],
   ["Support desk", "You help customers solve problems with our products using the manuals and help articles. Give numbered steps, keep a friendly tone, and suggest contacting support when the documents don't have the answer."],
   ["Policy lookup", "You find exact rules in our policies and contracts. Quote the relevant wording, give the document and section, and never guess beyond what the text says."],
+];
+
+/** Not part of a version: saved at once, and shown to everyone who opens the agent. */
+function Suggested({ agent }: { agent: Agent }) {
+  const toast = useToast();
+  const initial = [...agent.starter_questions, "", "", "", ""].slice(0, 4);
+  const [questions, setQuestions] = useState(initial);
+  const dirty = questions.join("\n") !== initial.join("\n");
+  const save = useAction(
+    () => api("PATCH", `/api/agents/${agent.id}`, { starter_questions: questions.map((q) => q.trim()).filter(Boolean) }),
+    [["agent", agent.id], ["agents"]],
+  );
+  return (
+    <form className="build-card" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined, { onSuccess: () => toast("Suggested questions saved") }); }}>
+      <header className="build-head">
+        <span className="pict" aria-hidden><MessageCircleQuestion /></span>
+        <div><h2>Suggested questions</h2><p>Shown when someone opens the agent, so they know what to ask. Click one to try it.</p></div>
+      </header>
+      <ol className="suggest-edit">
+        {questions.map((q, i) => (
+          <li key={i}>
+            <input className="input" aria-label={`Suggested question ${i + 1}`} maxLength={200} value={q}
+              placeholder={SUGGEST_EXAMPLES[i]} onChange={(e) => setQuestions(questions.map((x, j) => (j === i ? e.target.value : x)))} />
+          </li>
+        ))}
+      </ol>
+      {save.error && <Notice>{errorText(save.error)}</Notice>}
+      <div className="actions actions-start">
+        <Button type="submit" variant={dirty ? "primary" : "secondary"} busy={save.isPending} disabled={!dirty}>Save questions</Button>
+      </div>
+    </form>
+  );
+}
+
+const SUGGEST_EXAMPLES = [
+  "How many days of annual leave do I get?",
+  "What can I claim for a business trip?",
+  "How do I request parental leave?",
+  "Who approves overtime?",
 ];
 
 function Retrieval({ agentId, versionId }: { agentId: string; versionId: string }) {

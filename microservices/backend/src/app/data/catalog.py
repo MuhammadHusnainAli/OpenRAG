@@ -41,6 +41,7 @@ class DocumentFilter:
     mine: bool = False
     status: str | None = None
     corrections: bool = False               # include answers corrected by an admin
+    folder: str | None = None               # "root", a folder id, or None for everywhere
 
 
 @dataclass(frozen=True)
@@ -84,6 +85,10 @@ def apply_filter(stmt: Select, model, flt: DocumentFilter, user_id: uuid.UUID | 
             stmt = stmt.where(model.origin == "upload")
         if flt.mine:
             stmt = stmt.where(model.user_id == user_id)
+        if flt.folder == "root":
+            stmt = stmt.where(model.folder_id.is_(None))
+        elif flt.folder:
+            stmt = stmt.where(model.folder_id == uuid.UUID(flt.folder))
     return stmt
 
 

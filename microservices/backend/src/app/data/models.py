@@ -233,12 +233,33 @@ class Document(Base):
     queued_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     error: Mapped[str | None] = mapped_column(Text)
     storage_path: Mapped[str] = mapped_column(String(500))
+    # library only; None: the top level
+    folder_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("library_folders.id", ondelete="RESTRICT")
+    )
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
 
     # None: the document is in the company library
     conversation: Mapped[Conversation | None] = relationship(back_populates="documents")
+
+
+class LibraryFolder(Base):
+    __tablename__ = "library_folders"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = _tenant_id()
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("library_folders.id", ondelete="RESTRICT")
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class Message(Base):
@@ -390,6 +411,8 @@ class Agent(Base):
     default_version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     # percent of an evaluation a version has to pass to go live; 0 = none needed
     min_score: Mapped[int] = mapped_column(SmallInteger, default=0)
+    # shown to people who open the agent, to give them an idea what to ask
+    starter_questions: Mapped[list] = mapped_column(JSONB, default=list)
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

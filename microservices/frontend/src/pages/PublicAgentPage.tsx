@@ -7,6 +7,7 @@ import { startTurn, stopTurn, clearTurn, useLiveTurn } from "../chat/live";
 import type { Turn } from "../chat/Transcript";
 import { Button, Empty, Skeleton, TextField } from "../ui";
 import { AgentMark } from "../ui/Logo";
+import { Suggestions } from "../chat/Suggestions";
 
 export function PublicAgentPage() {
   const { slug = "" } = useParams();
@@ -62,7 +63,8 @@ export function PublicAgentPage() {
         panelOpen={panel}
         onPanelChange={setPanel}
         onRetry={ask}
-        intro={<><h2>{agent.data.name}</h2><p>{agent.data.description ?? "Ask a question about this agent's documents."}</p></>}
+        intro={<><h2>{agent.data.name}</h2><p>{agent.data.description ?? "Ask a question about this agent's documents."}</p>
+          <Suggestions questions={agent.data.starter_questions} onAsk={ask} /></>}
         composer={<Composer placeholder="Ask a question" streaming={live?.state === "streaming"} onSend={ask} onStop={() => stopTurn(turnKey)}
           note="This chat isn't saved. It ends when you close the page." />}
       />

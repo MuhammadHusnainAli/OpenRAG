@@ -94,6 +94,8 @@ export interface Agent {
   has_public_key: boolean;
   default_version_id: string | null;
   min_score: number;
+  /** Shown to people who open the agent, to give them an idea what to ask. */
+  starter_questions: string[];
   created_at: string;
   updated_at: string;
 }
@@ -151,6 +153,7 @@ export interface Grant { user_id: string; email: string; created_at: string }
 export interface PublicAgent {
   name: string;
   description: string | null;
+  starter_questions: string[];
   needs_key: boolean;
   is_live: boolean;
 }
@@ -173,7 +176,16 @@ export interface ApiKey {
 }
 
 /* library */
-export interface LibraryDoc extends Doc { user_id: string; origin: "upload" | "correction" }
+export interface LibraryDoc extends Doc { user_id: string; origin: "upload" | "correction"; folder_id: string | null }
+export interface Folder {
+  id: string;
+  parent_id: string | null;
+  name: string;
+  created_by: string | null;
+  /** Directly inside, not in subfolders. */
+  documents: number;
+  created_at: string;
+}
 export interface LibraryPage { items: LibraryDoc[]; next_cursor: string | null }
 export interface Totals {
   group: string | null;

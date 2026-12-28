@@ -139,7 +139,7 @@ textarea.input { padding: var(--s2) var(--s3); line-height: 1.55; resize: vertic
 
 /* tabs */
 .tabs { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.tab-list { display: flex; gap: var(--s5); flex: none; padding: 0 var(--s5); background: var(--surface); border-bottom: 1px solid var(--border); overflow-x: auto; }
+.tab-list { display: flex; gap: var(--s5); flex: none; padding: 0 var(--s5); background: var(--bg); border-bottom: 1px solid var(--border); overflow-x: auto; }
 .tab { padding: var(--s3) 0; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--text-muted); font-weight: 700; white-space: nowrap; transition: color var(--fast), border-color var(--fast); }
 .tab:hover { color: var(--text); }
 .tab[data-state="active"] { color: var(--accent-text); border-color: var(--accent); }

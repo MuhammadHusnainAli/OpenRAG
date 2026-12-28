@@ -249,7 +249,7 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
 .split-form { padding: var(--s5) var(--s6); overflow-y: auto; }
 .split-chat { display: flex; min-height: 0; border-left: 1px solid var(--border); }
 .split-chat .chat, .split-chat .chat-panel-open { grid-template-columns: minmax(0, 1fr); position: relative; overflow: hidden; }
-.split-chat .bar { background: var(--agent-tint); border-bottom-color: var(--agent-line); }
+.split-chat .bar { border-bottom-color: var(--border); }
 .versions { max-width: 50rem; margin: 0 auto; padding: var(--s4) var(--s5) var(--s6); }
 .version { display: grid; gap: var(--s2); padding: var(--s5) 0; border-bottom: 1px solid var(--border); }
 .version-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
@@ -461,3 +461,42 @@ progress { width: 100%; height: 0.5rem; accent-color: var(--accent); }
   .table th, .table td { padding-left: var(--s3); padding-right: var(--s3); }
   .center > .auth-form, .gate { padding: var(--s5); }
 }
+
+/* agent pages: no sidebar, a way back */
+.shell-focus, .shell-focus.shell-collapsed { grid-template-columns: minmax(0, 1fr); }
+.back-btn { color: var(--text-muted); text-decoration: none; }
+.back-btn:hover { color: var(--text); }
+
+/* suggested questions: on an empty agent chat, and where the owner writes them */
+.suggestions { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: var(--s2); width: 100%; max-width: 44rem; margin: var(--s4) auto 0; text-align: left; }
+.suggestion {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3); width: 100%; height: 100%;
+  padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface);
+  color: var(--text); font-size: var(--fs-sm); text-align: left; line-height: 1.45;
+  transition: border-color var(--fast), background var(--fast), transform var(--fast);
+}
+.suggestion svg { flex: none; width: 1rem; height: 1rem; color: var(--text-muted); margin-top: 0.1rem; transition: color var(--fast); }
+.suggestion:hover { border-color: var(--border-strong); background: var(--bg-hover); }
+.suggestion:hover svg { color: var(--accent); }
+.suggestion:active { transform: scale(0.99); }
+.split-chat .suggestions { grid-template-columns: minmax(0, 1fr); max-width: 30rem; }
+.suggest-edit { display: grid; gap: var(--s2); counter-reset: q; }
+.suggest-edit li { display: flex; align-items: center; gap: var(--s3); counter-increment: q; }
+.suggest-edit li::before { content: counter(q); display: grid; place-items: center; flex: none; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--bg-selected); color: var(--text-muted); font-size: var(--fs-xs); font-weight: 700; }
+
+/* library: folders, breadcrumbs */
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); margin: calc(var(--s3) * -1) 0 var(--s4); font-size: var(--fs-sm); }
+.crumb { display: inline-flex; align-items: center; gap: var(--s1); min-height: 2rem; padding: 0 var(--s2); border: 0; border-radius: var(--r-sm); background: none; color: var(--text-muted); font-weight: 600; }
+.crumb svg { width: 1rem; height: 1rem; }
+.crumb:hover { background: var(--bg-hover); color: var(--text); }
+.crumb[aria-current="page"] { color: var(--text); }
+.crumb-sep { width: 0.875rem; height: 0.875rem; color: var(--border-strong); }
+.folder-link { display: flex; align-items: center; gap: var(--s3); padding: 0; border: 0; background: none; color: var(--text); text-align: left; }
+.folder-link > span:last-child { display: grid; min-width: 0; }
+.folder-link .muted { font-size: var(--fs-xs); }
+.folder-link:hover strong { color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; }
+.folder-icon { display: inline-grid; place-items: center; flex: none; width: 2.25rem; height: 2.25rem; border-radius: var(--r); background: var(--accent-tint); color: var(--accent-text); }
+.folder-icon svg { width: 1.125rem; height: 1.125rem; fill: currentColor; fill-opacity: 0.18; }
+.row-folder { cursor: default; }
+.doc-link { display: inline-flex; align-items: center; gap: var(--s2); }
+.doc-link svg { flex: none; width: 1rem; height: 1rem; color: var(--text-muted); }

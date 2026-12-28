@@ -4,25 +4,29 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.files import file_response
 from app.api.schemas.common import FeedbackOut, SearchHit, SearchRequest
 from app.api.schemas.library import (
+    CreateFolderRequest,
     FeedbackRequest,
     FilterQuery,
+    FolderOut,
     LibraryDocumentOut,
     LibraryPageOut,
     LibraryUploadOut,
+    MoveDocumentRequest,
     RetriedOut,
     TotalsOut,
+    UpdateFolderRequest,
 )
 from app.core.db import DB
 from app.core.deps import company_admin, current_user
 from app.data.repositories import library as library_repo
-from app.services import feedback_service, library_service, search_service
+from app.services import feedback_service, folder_service, library_service, search_service
 
 router = APIRouter(prefix="/api/library", tags=["library"])
 feedback_router = APIRouter(prefix="/api/messages", tags=["feedback"])
@@ -44,15 +48,53 @@ async def list_documents(
 async def upload(
     response: Response,
     file: UploadFile = File(...),
+    folder_id: uuid.UUID | None = Form(default=None),
     user=Depends(current_user),
     db: AsyncSession = DB,
 ):
-    """201 for a new file, 200 when the library already has it."""
-    doc, created = await library_service.upload(db, user, file)
+    """201 for a new file, 200 when the library already has it (it stays where it is)."""
+    doc, created = await library_service.upload(db, user, file, folder_id)
     if not created:
         response.status_code = status.HTTP_200_OK
     out = LibraryDocumentOut.model_validate(doc)
     return LibraryUploadOut(**out.model_dump(), duplicate=not created)
+
+
+@router.get("/folders", response_model=list[FolderOut])
+async def list_folders(_user=Depends(current_user), db: AsyncSession = DB):
+    """Every folder, flat; parent_id makes the tree."""
+    return await folder_service.list_all(db)
+
+
+@router.post("/folders", response_model=FolderOut, status_code=status.HTTP_201_CREATED)
+async def create_folder(
+    body: CreateFolderRequest, user=Depends(current_user), db: AsyncSession = DB
+):
+    return await folder_service.create(db, user, body.name, body.parent_id)
+
+
+@router.patch("/folders/{folder_id}", response_model=FolderOut)
+async def update_folder(
+    folder_id: uuid.UUID, body: UpdateFolderRequest, user=Depends(current_user),
+    db: AsyncSession = DB,
+):
+    return await folder_service.update(
+        db, user, folder_id, name=body.name, move=body.move, parent_id=body.parent_id
+    )
+
+
+@router.delete("/folders/{folder_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_folder(folder_id: uuid.UUID, user=Depends(current_user), db: AsyncSession = DB):
+    """Only an empty folder."""
+    await folder_service.delete(db, user, folder_id)
+
+
+@router.patch("/{document_id}", response_model=LibraryDocumentOut)
+async def move_document(
+    document_id: uuid.UUID, body: MoveDocumentRequest, user=Depends(current_user),
+    db: AsyncSession = DB,
+):
+    return await library_service.move(db, user, document_id, body.folder_id)
 
 
 @router.get("/summary", response_model=list[TotalsOut])

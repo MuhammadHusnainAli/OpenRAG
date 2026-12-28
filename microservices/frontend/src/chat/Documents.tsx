@@ -17,7 +17,7 @@ export function useUploader() {
   const config = useConfig().data;
   const toast = useToast();
 
-  const add = async (files: File[], getPath: () => Promise<string>) => {
+  const add = async (files: File[], getPath: () => Promise<string>, fields: Record<string, string> = {}) => {
     const valid = files.filter((f) => {
       const ext = f.name.slice(f.name.lastIndexOf(".")).toLowerCase();
       if (config && !config.upload_extensions.includes(ext)) {
@@ -43,7 +43,7 @@ export function useUploader() {
     }
     for (const { id, name, file } of queue) {
       try {
-        const doc = await upload<Doc & { duplicate?: boolean }>(path, file);
+        const doc = await upload<Doc & { duplicate?: boolean }>(path, file, fields);
         if (doc.duplicate) toast(`${name} is already in the library.`);
         await client.invalidateQueries({ queryKey: ["docs"] });
       } catch (e) {

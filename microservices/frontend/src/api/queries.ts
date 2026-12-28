@@ -4,7 +4,7 @@ import {
 } from "@tanstack/react-query";
 import { api, ApiError } from "./client";
 import type {
-  Agent, ApiKey, Config, Doc, DocFilter, EvalCase, EvalRun, EvalRunDetail, Grant, LibraryPage, Models, PublicAgent, Session,
+  Agent, ApiKey, Config, Doc, DocFilter, EvalCase, EvalRun, EvalRunDetail, Folder, Grant, LibraryPage, Models, PublicAgent, Session,
   SessionDetail, Totals, Usage, User, Version,
 } from "./types";
 
@@ -65,16 +65,22 @@ export function filterQuery(filter: DocFilter, extra: Record<string, string> = {
   for (const [key, value] of Object.entries(filter)) if (value) params.set(key, String(value));
   return params.toString();
 }
-export const useLibrary = (filter: DocFilter) =>
+/** folder: "root", a folder id, or "" for every folder. */
+export const useLibrary = (filter: DocFilter, folder = "") =>
   useInfiniteQuery({
-    queryKey: ["docs", "library", filter],
-    queryFn: ({ pageParam }) =>
-      api<LibraryPage>("GET", `/api/library?${filterQuery(filter, pageParam ? { cursor: pageParam } : {})}`),
+    queryKey: ["docs", "library", filter, folder],
+    queryFn: ({ pageParam }) => {
+      const extra: Record<string, string> = pageParam ? { cursor: pageParam } : {};
+      if (folder) extra.folder = folder;
+      return api<LibraryPage>("GET", `/api/library?${filterQuery(filter, extra)}`);
+    },
     initialPageParam: "",
     getNextPageParam: (page) => page.next_cursor,
     placeholderData: keepPreviousData,
     refetchInterval: (q) => (working(q.state.data?.pages.flatMap((p) => p.items)) ? 4000 : false),
   });
+export const useFolders = () =>
+  useQuery({ queryKey: ["docs", "folders"], queryFn: get<Folder[]>("/api/library/folders") });
 /** Totals per status, which is also the progress of an import. */
 export const useLibrarySummary = () =>
   useQuery({
