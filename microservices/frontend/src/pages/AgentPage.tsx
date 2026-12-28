@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import { docsPath, useAction, useAgent, useConfig, useDocs, useGrants, useModels, useVersions } from "../api/queries";
-import type { Agent, SearchHit, Version, Visibility } from "../api/types";
+import type { Agent, Guardrails, SearchHit, Version, Visibility } from "../api/types";
 import { acceptOf, DocumentList, DropZone, useUploader } from "../chat/Documents";
 import { Hits } from "../chat/Evidence";
 import { cx, errorText, formatDate, formatTime } from "../lib";
@@ -11,6 +11,7 @@ import {
   Badge, Button, Confirm, CopyButton, Dialog, Empty, IconButton, LoadError, Notice, Select, Skeleton, TabPanel, Tabs,
   TextArea, TextField, useToast,
 } from "../ui";
+import { GUARDRAILS } from "../ui/guardrails";
 import { AgentChat } from "./AgentChatPage";
 import { FilePick } from "./ChatPage";
 import { MenuButton } from "./Shell";
@@ -56,6 +57,13 @@ export function AgentPage() {
   );
 }
 
+const countRules = (g: Guardrails) => GUARDRAILS.filter(([key]) => g[key]).length + (g.blocked_topics.length ? 1 : 0);
+function describeRules(g: Guardrails): string {
+  const parts: string[] = GUARDRAILS.filter(([key]) => g[key]).map(([, title]) => title);
+  if (g.blocked_topics.length) parts.push(`Doesn't talk about: ${g.blocked_topics.join(", ")}`);
+  return parts.length ? `Added guardrails: ${parts.join(". ")}.` : "No guardrails beyond the company's.";
+}
+
 function NoDraft({ agentId, live }: { agentId: string; live?: Version }) {
   const start = useAction(() => api("POST", `/api/agents/${agentId}/draft`), [["agent", agentId]]);
   return (
@@ -76,9 +84,12 @@ function Build({ agent, draft }: { agent: Agent; draft: Version }) {
   const uploader = useUploader();
   const [prompt, setPrompt] = useState(draft.system_prompt);
   const [model, setModel] = useState(draft.model ?? "");
-  const dirty = prompt !== draft.system_prompt || model !== (draft.model ?? "");
+  const [rules, setRules] = useState(draft.guardrails);
+  const [topics, setTopics] = useState(draft.guardrails.blocked_topics.join("\n"));
+  const guardrails: Guardrails = { ...rules, blocked_topics: topics.split("\n").map((t) => t.trim()).filter(Boolean) };
+  const dirty = prompt !== draft.system_prompt || model !== (draft.model ?? "") || JSON.stringify(guardrails) !== JSON.stringify(draft.guardrails);
   const save = useAction(
-    () => api("PATCH", `/api/agents/${agent.id}/draft`, { system_prompt: prompt, model: model.trim() }),
+    () => api("PATCH", `/api/agents/${agent.id}/draft`, { system_prompt: prompt, model: model.trim(), guardrails }),
     [["agent", agent.id]],
   );
   const addFiles = (files: File[]) => void uploader.add(files, () => Promise.resolve(docsPath.agent(agent.id)));
@@ -100,6 +111,21 @@ function Build({ agent, draft }: { agent: Agent; draft: Version }) {
             <TextField label="Model" value={model} maxLength={128} placeholder={defaultModel} onChange={(e) => setModel(e.target.value)}
               hint={models && `Leave empty for the default, or enter another ${models.provider}/ model.`} />
           )}
+          <details className="trace"><summary><ChevronRight aria-hidden />Guardrails{countRules(guardrails) > 0 && ` (${countRules(guardrails)} added)`}</summary>
+            <p className="muted">These are added to what your company's admin switched on. An agent can be stricter than the company, not looser.</p>
+            <fieldset className="choices"><legend className="sr">Guardrails</legend>
+              {GUARDRAILS.map(([key, title, text]) => (
+                <label key={key} className="choice">
+                  <input type="checkbox" checked={rules[key]} onChange={(e) => setRules({ ...rules, [key]: e.target.checked })} />
+                  <span>{title}<span>{text}</span></span>
+                </label>
+              ))}
+            </fieldset>
+            <TextArea label="Topics it doesn't talk about" rows={3} value={topics} onChange={(e) => setTopics(e.target.value)}
+              placeholder={"Salaries of other people\nLegal advice"} hint="One per line, at most 20. Every question is checked with a short AI call first." />
+            <TextArea label="What it says instead" rows={2} maxLength={500} value={rules.refusal} onChange={(e) => setRules({ ...rules, refusal: e.target.value })}
+              hint="For blocked topics and answers without support. Empty uses a standard sentence in English." />
+          </details>
           {save.error && <Notice>{errorText(save.error)}</Notice>}
           <div className="actions actions-start">
             <Button type="submit" variant="primary" disabled={!dirty} busy={save.isPending}>Save draft</Button>
@@ -188,8 +214,9 @@ function Versions({ agent, versions }: { agent: Agent; versions: Version[] }) {
               )}
             </div>
             <p>{v.change_summary}</p>
-            <details className="trace"><summary><ChevronRight aria-hidden />Instructions and model</summary>
+            <details className="trace"><summary><ChevronRight aria-hidden />Instructions, model and guardrails</summary>
               <p className="muted">{v.model ?? "Server default model"}</p>
+              <p className="muted">{describeRules(v.guardrails)}</p>
               <pre className="prompt">{v.system_prompt || "No instructions."}</pre>
             </details>
           </li>
@@ -202,7 +229,7 @@ function Versions({ agent, versions }: { agent: Agent; versions: Version[] }) {
 const ACCESS: [Visibility, string, string][] = [
   ["private", "Only you", "Nobody else can find or use it."],
   ["restricted", "Invited people", "People you add below, once they sign in."],
-  ["public", "Anyone with the link", "No account needed. Their questions count towards your daily tokens."],
+  ["public", "Anyone with the link", "No account needed. Their questions count towards your usage limits."],
 ];
 
 function Sharing({ agent }: { agent: Agent }) {

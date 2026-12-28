@@ -29,6 +29,8 @@ export interface CompanySettings {
   block_prompt_attacks: boolean;
   mask_personal_data: boolean;
   check_answers: boolean;
+  grounded_only: boolean;
+  screen_harm: boolean;
 }
 export interface FeedbackItem extends Rating {
   id: string;

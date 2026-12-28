@@ -47,7 +47,7 @@ export interface Step {
 }
 /** How well the cited passages back an answer. */
 export interface Grounding {
-  status: "supported" | "partial" | "unsupported" | "unchecked" | "uncited";
+  status: "supported" | "partial" | "unsupported" | "unchecked" | "uncited" | "withheld";
   note: string;
 }
 export interface Rating { rating: 1 | -1; comment: string | null }
@@ -96,12 +96,23 @@ export interface Agent {
   created_at: string;
   updated_at: string;
 }
+/** What an agent adds to its company's settings. It can't switch those off. */
+export interface Guardrails {
+  block_prompt_attacks: boolean;
+  mask_personal_data: boolean;
+  check_answers: boolean;
+  grounded_only: boolean;
+  screen_harm: boolean;
+  blocked_topics: string[];
+  refusal: string;
+}
 export interface Version {
   id: string;
   version_number: number | null;
   status: "draft" | "test" | "live" | "archived";
   system_prompt: string;
   model: string | null;
+  guardrails: Guardrails;
   change_summary: string | null;
   created_at: string;
   published_at: string | null;

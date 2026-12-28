@@ -13,8 +13,8 @@ from agent_harness.llm_providers.fake import tool_call
 from app.agents.agents import rag_agent
 from app.agents.tools import document_tools
 from app.data.catalog import Catalog, DocumentInfo, Totals
-from app.guardrails import grounding
-from app.guardrails.policy import Policy
+from app.guardrails import judge as judging
+from app.guardrails.policy import REFUSAL, Policy
 from app.rag.search import library_scope
 
 HIT = {
@@ -60,7 +60,7 @@ def run(monkeypatch):
             found[:] = hits
         model, verifier = FakeProvider(list(script)), FakeProvider(list(judge))
         monkeypatch.setattr(rag_agent, "chat_model", lambda _name: (model, "m"))
-        monkeypatch.setattr(grounding, "chat_model", lambda _name: (verifier, "m"))
+        monkeypatch.setattr(judging, "chat_model", lambda _name: (verifier, "m"))
         catalog = FakeCatalog()
         events = [
             ev
@@ -201,3 +201,42 @@ async def test_grounding_without_citations(run):
     assert events[-1]["grounding"] is None
     events, _, _ = await run(tool_call("search_documents", query="q"), "40.", policy=Policy())
     assert events[-1]["grounding"]["status"] == "uncited"
+
+
+STRICT = Policy(grounded_only=True)
+
+
+def _verdict(status: str, note: str = "") -> str:
+    return json.dumps({"status": status, "note": note})
+
+
+async def test_grounded_only_shows_nothing_before_the_check(run):
+    events, _, _ = await run(
+        tool_call("search_documents", query="q"), "30 days [1].",
+        policy=STRICT, judge=[_verdict("supported")],
+    )
+    kinds = [(e["type"], e.get("tool"), e.get("status")) for e in events]
+    assert kinds.index(("token", None, None)) > kinds.index(("step", "check_answer", "done"))
+    assert _text(events) == "30 days [1]." and len(events[-1]["citations"]) == 1
+    assert events[-1]["grounding"]["status"] == "supported"
+
+
+@pytest.mark.parametrize(
+    "judge", [[_verdict("unsupported", "No 40 days.")], ["no verdict", "still none"], []]
+)
+async def test_grounded_only_replaces_an_answer_without_support(run, judge):
+    events, _, _ = await run(
+        tool_call("search_documents", query="q"), "40 days [1].", policy=STRICT, judge=judge
+    )
+    assert _text(events) == REFUSAL and not events[-1]["citations"]
+    assert events[-1]["grounding"]["status"] == "withheld"
+
+
+async def test_grounded_only_also_judges_answers_from_general_knowledge(run):
+    events, _, _ = await run(
+        "Paris.", policy=Policy(grounded_only=True, refusal="Ask HR."),
+        judge=[_verdict("unsupported")],
+    )
+    assert _text(events) == "Ask HR."
+    events, _, _ = await run("Hello!", policy=STRICT, judge=[_verdict("supported")])
+    assert _text(events) == "Hello!"

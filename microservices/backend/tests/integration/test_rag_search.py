@@ -120,7 +120,7 @@ async def test_the_same_text_everywhere_is_found_only_where_it_belongs(monkeypat
             assert {h["source"] for h in hits} == allowed, (name, kind)
 
     # the filter gone, as if by a bug: the second check still lets nothing else through
-    monkeypatch.setattr(search_module.Scope, "filter", property(lambda _self: models.Filter(must=[])))
+    monkeypatch.setattr(search_module.Scope, "filter", property(lambda _: models.Filter(must=[])))
     for name, (scope, allowed) in scopes.items():
         hits = await search(scope, "the secret", top_k=20)
         assert {h["source"] for h in hits} <= allowed, name

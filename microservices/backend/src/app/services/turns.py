@@ -20,6 +20,7 @@ from app.services import budget
 
 log = get_logger("chat")
 _tasks: set[asyncio.Task] = set()
+_RECORDED = {"unsupported": "unsupported_answer", "withheld": "withheld_answer"}
 
 
 @dataclass
@@ -27,14 +28,22 @@ class _Turn:
     tenant_id: uuid.UUID
     payer_id: uuid.UUID
     conversation_id: uuid.UUID | None
+    question: str
     prompt_text: str
     text: str = ""
     citations: list[dict] = field(default_factory=list)
     usage: dict = field(default_factory=dict)
     steps: dict[str, dict] = field(default_factory=dict)    # by id; last state wins
     grounding: dict | None = None
+    note: str = ""      # what the check found wrong, for the admins
     complete: bool = False
     message_id: uuid.UUID | None = None
+
+    def set_grounding(self, verdict: dict | None) -> None:
+        self.grounding, self.note = verdict, (verdict or {}).get("note", "")
+        if verdict and verdict["status"] == "withheld":
+            # the note may quote what was held back, and this goes to the reader
+            self.grounding = {**verdict, "note": ""}
 
     @staticmethod
     def _closed(step: dict) -> dict:
@@ -66,9 +75,14 @@ class _Turn:
                     self.message_id = saved.id
             await budget.charge(db, self.payer_id, tokens)
             await db.commit()
-        if self.grounding and self.grounding["status"] == "unsupported":
-            note = self.grounding["note"] or self.text[:200]
-            await events.record(self.tenant_id, "unsupported_answer", note, self.payer_id)
+        kind = _RECORDED.get(self.grounding["status"]) if self.grounding else None
+        if kind:
+            note = self.note or f"To the question “{self.question[:200]}”"
+            await events.record(self.tenant_id, kind, note, self.payer_id)
+
+
+def questions(history: list[dict]) -> list[str]:
+    return [t["content"] for t in history if t["role"] == "user"]
 
 
 async def _save_logged(turn: _Turn) -> None:
@@ -92,6 +106,7 @@ async def run(
         tenant_id=tenant_id,
         payer_id=payer_id,
         conversation_id=conversation_id,
+        question=message,
         prompt_text=message + "".join(h["content"] for h in history),
     )
     finished = False
@@ -104,6 +119,8 @@ async def run(
                 elif ev["type"] == "step":
                     turn.steps[ev["id"]] = {k: v for k, v in ev.items() if k != "type"}
                     yield ev
+                elif ev["type"] == "usage":
+                    turn.usage = ev["usage"]
                 elif ev["type"] == "answer":
                     # from here on nothing is lost if the client leaves
                     turn.complete = True
@@ -111,7 +128,7 @@ async def run(
                     yield {"type": "answer", "citations": turn.citations}
                 elif ev["type"] == "done":
                     turn.citations, turn.usage = ev["citations"], ev.get("usage") or {}
-                    turn.grounding = ev.get("grounding")
+                    turn.set_grounding(ev.get("grounding"))
         except Exception as exc:  # noqa: BLE001 — internals must not reach the client
             log.error(
                 "chat.agent_error",

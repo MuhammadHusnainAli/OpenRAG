@@ -39,12 +39,15 @@ async def start_chat(
         raise Conflict("This conversation belongs to an agent. Continue it via the agent.")
     await budget.ensure_available(db, user.id, user.tenant_id)
     policy = await load_policy(db, user.tenant_id)
-    await screen_question(policy, message, user.tenant_id, user.id)
+    history = await msg_repo.history_as_llm(db, conv.id)
+    await screen_question(
+        policy, message, user.tenant_id, user.id,
+        payer_id=user.id, earlier=turns.questions(history),
+    )
 
     if conv.title == DEFAULT_TITLE:
         conv.title = title_from(message)
 
-    history = await msg_repo.history_as_llm(db, conv.id)
     await msg_repo.add(db, conv.id, "user", message)
     await conv_repo.touch(db, conv.id)
     await db.commit()

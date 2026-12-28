@@ -32,6 +32,7 @@ from app.data.models import (
 from app.data.repositories import agents as agent_repo
 from app.data.repositories import documents as doc_repo
 from app.data.repositories import users as user_repo
+from app.guardrails.policy import AgentGuardrails
 from app.rag.qdrant import delete_by_agent, delete_by_document
 from app.services.document_service import QUEUE_UNAVAILABLE
 from app.services.errors import Conflict, NotFound, ServiceError, UploadError
@@ -116,6 +117,7 @@ async def ensure_draft(db: AsyncSession, agent: Agent) -> AgentVersion:
         agent_id=agent.id,
         system_prompt=source.system_prompt if source else "",
         model=source.model if source else None,
+        guardrails=source.guardrails if source else {},
         parent_version_id=source.id if source else None,
     )
     new_docs: list[AgentDocument] = []
@@ -169,6 +171,7 @@ async def update_draft(
     *,
     system_prompt: str | None = None,
     model: str | None = None,
+    guardrails: AgentGuardrails | None = None,
 ) -> AgentVersion:
     draft = await ensure_draft(db, agent)
     if system_prompt is not None:
@@ -176,6 +179,8 @@ async def update_draft(
     if model is not None:
         _check_model_allowed(model)
         draft.model = model or None
+    if guardrails is not None:
+        draft.guardrails = guardrails.model_dump(exclude_defaults=True)
     await db.flush()
     return draft
 
@@ -271,6 +276,8 @@ def _build_change_summary(
             parts.append("Prompt updated.")
         if (draft.model or None) != (parent.model or None):
             parts.append("Model changed.")
+        if draft.guardrails != parent.guardrails:
+            parts.append("Guardrails changed.")
     if note:
         parts.append(note.strip())
     return " ".join(parts) or "No description."

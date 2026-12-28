@@ -11,6 +11,7 @@ const GROUNDING: Record<Grounding["status"], string> = {
   partial: "The cited passages don't back everything here.",
   unsupported: "The cited passages don't back this answer. Read them before you rely on it.",
   uncited: "This answer doesn't cite a passage, so there is nothing to check it against.",
+  withheld: "An answer was held back, because the documents don't back it.",
   unchecked: "This answer couldn't be checked against its sources.",
 };
 

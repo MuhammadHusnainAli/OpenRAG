@@ -144,7 +144,11 @@ async def update_draft(
 ):
     agent = await agent_service.get_owned_or_404(db, agent_id, user)
     return await agent_service.update_draft(
-        db, agent, system_prompt=body.system_prompt, model=body.model
+        db,
+        agent,
+        system_prompt=body.system_prompt,
+        model=body.model,
+        guardrails=body.guardrails,
     )
 
 

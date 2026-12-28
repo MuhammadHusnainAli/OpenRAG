@@ -75,6 +75,9 @@ const KINDS: Record<string, string> = {
   prompt_attack: "Refused a question that tried to override the rules",
   document_instructions: "A document tries to give the AI orders",
   unsupported_answer: "An answer wasn't backed by its sources",
+  withheld_answer: "Held back an answer that its sources didn't back",
+  harmful_question: "Refused a harmful request",
+  blocked_topic: "Refused a question about a blocked topic",
 };
 
 export function GuardrailsTab() {

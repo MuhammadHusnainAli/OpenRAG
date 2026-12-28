@@ -69,13 +69,16 @@ async def start_chat(
     conversation_id: str | None = None,
 ) -> AsyncGenerator[dict, None]:
     await budget.ensure_available(db, user.id, user.tenant_id)
-    policy = await load_policy(db, agent.tenant_id)
-    await screen_question(policy, message, agent.tenant_id, user.id)
+    policy = await load_policy(db, agent.tenant_id, version.guardrails)
     conv = await _get_or_create_conversation(
         db, agent, version, user, message, conversation_id
     )
-
     history = await msg_repo.history_as_llm(db, conv.id)
+    # refused: the new conversation is rolled back with the request
+    await screen_question(
+        policy, message, agent.tenant_id, user.id,
+        payer_id=user.id, earlier=turns.questions(history),
+    )
     await msg_repo.add(db, conv.id, "user", message)
     await conv_repo.touch(db, conv.id)
     await db.commit()
@@ -98,10 +101,12 @@ async def start_public_chat(
     history: list[dict],
 ) -> AsyncGenerator[dict, None]:
     await budget.ensure_available(db, agent.owner_id, agent.tenant_id)
-    policy = await load_policy(db, agent.tenant_id)
+    policy = await load_policy(db, agent.tenant_id, version.guardrails)
     # the visitor sends the earlier turns too, so those are screened as well
-    asked = [t["content"] for t in history if t["role"] == "user"]
-    await screen_question(policy, "\n".join([*asked, message]), agent.tenant_id)
+    await screen_question(
+        policy, "\n".join([*turns.questions(history), message]), agent.tenant_id,
+        payer_id=agent.owner_id,
+    )
     return turns.run(
         _events(agent, version, policy, message, history),
         tenant_id=agent.tenant_id,

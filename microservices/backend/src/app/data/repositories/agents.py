@@ -96,6 +96,7 @@ async def create_version(
     agent_id: uuid.UUID,
     system_prompt: str = "",
     model: str | None = None,
+    guardrails: dict | None = None,
     parent_version_id: uuid.UUID | None = None,
     status: AgentVersionStatus = AgentVersionStatus.draft,
 ) -> AgentVersion:
@@ -103,6 +104,7 @@ async def create_version(
         agent_id=agent_id,
         system_prompt=system_prompt,
         model=model,
+        guardrails=guardrails or {},
         parent_version_id=parent_version_id,
         status=status,
     )

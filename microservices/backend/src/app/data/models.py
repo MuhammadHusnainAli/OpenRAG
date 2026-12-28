@@ -105,6 +105,8 @@ class Tenant(Base):
     block_prompt_attacks: Mapped[bool] = mapped_column(Boolean, default=True)
     mask_personal_data: Mapped[bool] = mapped_column(Boolean, default=False)
     check_answers: Mapped[bool] = mapped_column(Boolean, default=True)
+    grounded_only: Mapped[bool] = mapped_column(Boolean, default=False)
+    screen_harm: Mapped[bool] = mapped_column(Boolean, default=False)
     # tokens per person; None = the server's setting, 0 = no limit
     limit_5h: Mapped[int | None] = mapped_column(BigInteger)
     limit_24h: Mapped[int | None] = mapped_column(BigInteger)
@@ -419,6 +421,7 @@ class AgentVersion(Base):
     )
     system_prompt: Mapped[str] = mapped_column(Text, default="")
     model: Mapped[str | None] = mapped_column(String(128))
+    guardrails: Mapped[dict] = mapped_column(JSONB, default=dict)  # see guardrails/policy.py
     change_summary: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

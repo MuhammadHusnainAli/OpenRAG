@@ -19,7 +19,7 @@ from app.agents.sources import SourceRegistry, strip_markers
 from app.agents.tools import make_document_tools
 from app.config import get_llm_config, get_settings
 from app.data.catalog import Catalog
-from app.guardrails.grounding import check_answer
+from app.guardrails.grounding import check_answer, check_before_showing
 from app.guardrails.policy import Policy
 from app.rag.search import Scope
 
@@ -60,7 +60,8 @@ async def stream_agent(
     model: str | None = None,
 ) -> AsyncGenerator[dict, None]:
     """Yields ``token`` and ``step`` events, ``answer`` once the text is complete, then a
-    terminal ``done`` with the verdict on it."""
+    terminal ``done`` with the verdict on it. With ``policy.grounded_only`` the text is
+    held back until it has been checked, and replaced if its sources don't back it."""
     provider, model_id = chat_model(model)
     cfg = get_llm_config().llm
     sources = SourceRegistry()
@@ -95,7 +96,7 @@ async def stream_agent(
         finally:
             events.put_nowait(None)
 
-    answer, step, result = "", 0, None
+    answer, spoke_at, result = "", 0, None
     task = asyncio.create_task(run())
     try:
         while (event := await events.get()) is not None:
@@ -103,11 +104,12 @@ async def stream_agent(
                 yield event
             elif event.type == "text" and event.text:
                 text = event.text
-                if answer and event.step != step:
+                if answer and event.step != spoke_at:
                     text = "\n\n" + text  # the model spoke before a tool call: keep them apart
-                step = event.step
+                spoke_at = event.step
                 answer += text
-                yield {"type": "token", "data": text}
+                if not policy.grounded_only:
+                    yield {"type": "token", "data": text}
             elif event.type == "run_end":
                 result = event.data["result"]
         await task
@@ -119,9 +121,20 @@ async def stream_agent(
 
     usage = result.usage
     citations = sources.cited_in(answer)
-    yield {"type": "answer", "citations": citations, "usage": _usage(usage)}
     grounding = None
-    if policy.check_answers:
+    if policy.grounded_only:
+        yield {"type": "usage", "usage": _usage(usage)}     # owed even if the client leaves now
+        step = {"type": "step", "id": "check", "tool": "check_answer", "label": "The answer"}
+        yield {**step, "status": "running"}
+        grounding, extra = await check_before_showing(answer, citations, sources.all)
+        usage = usage + extra
+        withheld = grounding["status"] == "withheld"
+        yield {**step, "status": "done", "detail": "Not backed" if withheld else "Backed"}
+        if withheld:
+            answer, citations = policy.refusal, []
+        yield {"type": "token", "data": answer}
+    yield {"type": "answer", "citations": citations, "usage": _usage(usage)}
+    if policy.check_answers and not policy.grounded_only:
         grounding, extra = await check_answer(answer, citations, sources.count)
         usage = usage + extra
     yield {

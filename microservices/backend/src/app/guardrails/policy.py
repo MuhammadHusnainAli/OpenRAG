@@ -1,16 +1,53 @@
-"""Which checks a company has switched on."""
+"""Which checks apply: the company's, and those an agent adds.
+
+An agent can only be stricter than its company, never looser.
+"""
 
 from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
 
+from agent_harness import Usage
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.db import tenant_session
 from app.data.repositories import tenants as tenant_repo
 from app.guardrails import events
 from app.guardrails.injection import find_attack
+from app.guardrails.screening import screen
+from app.services import budget
 from app.services.errors import ServiceError
+
+REFUSAL = (
+    "I couldn't find an answer that the documents back, so I'd rather not guess. "
+    "Try other words, or ask about something the documents cover."
+)
+_SWITCHES = (
+    "block_prompt_attacks", "mask_personal_data", "check_answers", "grounded_only", "screen_harm"
+)
+
+
+class AgentGuardrails(BaseModel):
+    """What an agent version adds. False means "as the company decided"."""
+
+    model_config = ConfigDict(extra="ignore")
+    block_prompt_attacks: bool = False
+    mask_personal_data: bool = False
+    check_answers: bool = False
+    grounded_only: bool = False
+    screen_harm: bool = False
+    blocked_topics: list[str] = Field(default_factory=list, max_length=20)
+    refusal: str = Field("", max_length=500)    # shown instead of an answer; empty: ours
+
+    @field_validator("blocked_topics")
+    @classmethod
+    def _clean(cls, topics: list[str]) -> list[str]:
+        topics = [" ".join(t.split()) for t in topics]
+        if any(len(t) > 100 for t in topics):
+            raise ValueError("a topic can have at most 100 characters")
+        return list(dict.fromkeys(t for t in topics if t))
 
 
 @dataclass(frozen=True)
@@ -18,26 +55,73 @@ class Policy:
     block_prompt_attacks: bool = True
     mask_personal_data: bool = False
     check_answers: bool = True
+    grounded_only: bool = False
+    screen_harm: bool = False
+    blocked_topics: tuple[str, ...] = ()
+    refusal: str = REFUSAL
 
 
-async def load_policy(db: AsyncSession, tenant_id: uuid.UUID) -> Policy:
+async def load_policy(
+    db: AsyncSession, tenant_id: uuid.UUID, agent: dict | None = None
+) -> Policy:
+    """``agent``: the ``guardrails`` of the version that answers."""
     tenant = await tenant_repo.get(db, tenant_id)
+    own = AgentGuardrails.model_validate(agent or {})
     return Policy(
-        block_prompt_attacks=tenant.block_prompt_attacks,
-        mask_personal_data=tenant.mask_personal_data,
-        check_answers=tenant.check_answers,
+        **{key: getattr(tenant, key) or getattr(own, key) for key in _SWITCHES},
+        blocked_topics=tuple(own.blocked_topics),
+        refusal=own.refusal.strip() or REFUSAL,
     )
+
+
+def _refuse(message: str) -> ServiceError:
+    return ServiceError(message, code="guardrail_blocked")
 
 
 async def screen_question(
-    policy: Policy, text: str, tenant_id: uuid.UUID, user_id: uuid.UUID | None = None
+    policy: Policy,
+    text: str,
+    tenant_id: uuid.UUID,
+    user_id: uuid.UUID | None = None,
+    *,
+    payer_id: uuid.UUID,
+    earlier: list[str] | None = None,
 ) -> None:
-    """Refuses a question that tries to override the assistant's rules."""
-    if not policy.block_prompt_attacks or (phrase := find_attack(text)) is None:
+    """Refuses what must not be answered, before anything is stored or sent on."""
+    if policy.block_prompt_attacks and (phrase := find_attack(text)):
+        await events.record(tenant_id, "prompt_attack", f"“{phrase}”", user_id)
+        raise _refuse(
+            "This message looks like an attempt to change the assistant's rules, so it was not "
+            "sent. Rephrase it and try again."
+        )
+    if not (policy.screen_harm or policy.blocked_topics):
         return
-    await events.record(tenant_id, "prompt_attack", f"“{phrase}”", user_id)
-    raise ServiceError(
-        "This message looks like an attempt to change the assistant's rules, so it was not "
-        "sent. Rephrase it and try again.",
-        code="guardrail_blocked",
+    verdict, usage = await screen(
+        text, earlier or [], harm=policy.screen_harm, topics=policy.blocked_topics
     )
+    await _charge(tenant_id, payer_id, usage)
+    if verdict is None:     # a check that is switched on must not be skipped silently
+        raise ServiceError(
+            "Your question couldn't be checked, so it was not sent. Try again in a moment.",
+            code="guardrail_unavailable", status_code=503,
+        )
+    if verdict.result == "harm":
+        await events.record(tenant_id, "harmful_question", f"“{text[:200]}”", user_id)
+        raise _refuse(
+            "This can't be answered here. If you or someone else is in danger, contact your "
+            "local emergency services."
+        )
+    if verdict.result == "topic" and policy.blocked_topics:
+        await events.record(
+            tenant_id, "blocked_topic", f"{verdict.topic or 'Topic'}: “{text[:200]}”", user_id
+        )
+        raise _refuse(
+            policy.refusal if policy.refusal != REFUSAL
+            else "This agent doesn't answer questions about that topic."
+        )
+
+
+async def _charge(tenant_id: uuid.UUID, payer_id: uuid.UUID, usage: Usage) -> None:
+    async with tenant_session(tenant_id) as db:     # also when the question is refused
+        await budget.charge(db, payer_id, usage.total_tokens)
+        await db.commit()

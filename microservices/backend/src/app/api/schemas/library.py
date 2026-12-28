@@ -118,6 +118,8 @@ class SettingsOut(BaseModel):
     block_prompt_attacks: bool
     mask_personal_data: bool
     check_answers: bool
+    grounded_only: bool
+    screen_harm: bool
 
 
 class UpdateSettingsRequest(BaseModel):
@@ -125,6 +127,8 @@ class UpdateSettingsRequest(BaseModel):
     block_prompt_attacks: bool | None = None
     mask_personal_data: bool | None = None
     check_answers: bool | None = None
+    grounded_only: bool | None = None
+    screen_harm: bool | None = None
 
 
 class FeedbackItemOut(BaseModel):

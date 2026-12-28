@@ -12,4 +12,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    raise NotImplementedError("Restore a backup instead: ./start.sh restore FILE")
+    raise NotImplementedError("Restore a backup instead: ./start.sh restore FOLDER")

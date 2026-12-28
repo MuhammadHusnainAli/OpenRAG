@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.schemas.common import SafeStr
+from app.guardrails.policy import AgentGuardrails
 
 
 class CreateAgentRequest(BaseModel):
@@ -24,6 +25,7 @@ class UpdateAgentRequest(BaseModel):
 class UpdateDraftRequest(BaseModel):
     system_prompt: SafeStr | None = Field(default=None, max_length=20000)
     model: SafeStr | None = Field(default=None, max_length=128)
+    guardrails: AgentGuardrails | None = None        # replaces all of them
 
 
 class DeployRequest(BaseModel):
@@ -78,6 +80,7 @@ class VersionOut(BaseModel):
     status: str
     system_prompt: str
     model: str | None
+    guardrails: AgentGuardrails
     change_summary: str | None
     parent_version_id: uuid.UUID | None
     created_at: dt.datetime

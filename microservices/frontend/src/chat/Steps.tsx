@@ -1,4 +1,4 @@
-import { BookOpen, ChevronRight, CircleAlert, FileStack, Hash, LoaderCircle, Search } from "lucide-react";
+import { BookOpen, ChevronRight, CircleAlert, FileStack, Hash, LoaderCircle, Search, ShieldCheck } from "lucide-react";
 import type { Step } from "../api/types";
 
 const VERBS: Record<string, [running: string, done: string, icon: typeof Search]> = {
@@ -6,6 +6,7 @@ const VERBS: Record<string, [running: string, done: string, icon: typeof Search]
   count_documents: ["Counting", "Counted", Hash],
   list_documents: ["Listing", "Listed", FileStack],
   read_document: ["Reading", "Read", BookOpen],
+  check_answer: ["Checking", "Checked", ShieldCheck],
 };
 
 function Row({ step }: { step: Step }) {
