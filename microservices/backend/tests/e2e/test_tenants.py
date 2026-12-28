@@ -46,7 +46,9 @@ async def test_every_table_has_a_policy():
         "AND relnamespace = 'public'::regnamespace"
     )
     # counters keyed by address; they hold nothing that belongs to a company
-    assert {r[0] for r in rows} == {"login_attempts", "rate_limit_counters"}
+    assert {r[0] for r in rows} == {
+        "login_attempts", "rate_limit_counters", "alembic_version"
+    }
 
 
 async def test_a_query_without_a_where_clause_stays_in_the_company(make_user):

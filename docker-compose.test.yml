@@ -9,14 +9,11 @@ name: openrag-test
 
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: openrag
       POSTGRES_PASSWORD: openrag
       POSTGRES_DB: openrag_test
-      APP_DB_PASSWORD: app-password
-    volumes:
-      - ./microservices/backend/db/db.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     healthcheck:
       # -h: only succeeds once the init scripts are done and TCP is open
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U openrag -d openrag_test"]
@@ -46,7 +43,8 @@ services:
       APP_ENV: development
       SECRET_KEY: test-secret-key-not-for-production-0123456789abcdef
       DATABASE_URL: postgresql+asyncpg://openrag_app:app-password@postgres:5432/openrag_test
-      # the owner, past row-level security: only for resetting data between tests
+      APP_DB_PASSWORD: app-password
+      # the owner, past row-level security: for migrations, and resetting data between tests
       OWNER_DATABASE_URL: postgresql+asyncpg://openrag:openrag@postgres:5432/openrag_test
       RABBITMQ_URL: amqp://openrag:openrag@rabbitmq:5672//
       QDRANT_URL: http://qdrant:6333

@@ -65,7 +65,7 @@ def like_pattern(value: str) -> str:
 def apply_filter(stmt: Select, model, flt: DocumentFilter, user_id: uuid.UUID | None) -> Select:
     if flt.name:
         pattern = like_pattern(flt.name)
-        if model is Document:   # through the trigram index, see match_documents in db.sql
+        if model is Document:   # through the trigram index, see match_documents in migrations/
             matches = func.match_documents(pattern).column_valued("matched")
             stmt = stmt.where(model.id.in_(select(matches)))
         else:

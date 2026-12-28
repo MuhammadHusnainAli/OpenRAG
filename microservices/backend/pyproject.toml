@@ -25,6 +25,8 @@ dependencies = [
     #  database 
     "sqlalchemy[asyncio]>=2.0.36",
     "asyncpg>=0.30",
+    "alembic>=1.20",                   # migrations/, run before every start
+    "psycopg[binary]>=3.2",            # the driver migrations use
 
     #  auth / security 
     "pyjwt>=2.9",                      # HS256 access tokens

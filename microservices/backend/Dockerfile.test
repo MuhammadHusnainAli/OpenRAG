@@ -21,6 +21,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-install-project --extra dev
 
 COPY src ./src
+COPY migrations ./migrations
 COPY tests ./tests
 
-CMD ["sh", "-c", "python tests/wait_for_services.py && pytest -q -p no:cacheprovider"]
+CMD ["sh", "-c", "python tests/wait_for_services.py && python -m migrations.run && pytest -q -p no:cacheprovider"]

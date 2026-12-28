@@ -1,6 +1,6 @@
 """Async SQLAlchemy engine + sessions, each acting for one tenant.
 
-Row-level security in Postgres (``db/db.sql``) decides which rows a transaction sees,
+Row-level security in Postgres (``migrations/``) decides which rows a transaction sees,
 from two settings this module applies at the start of every transaction. A session
 nobody scoped sees no tenant data at all, so a forgotten filter returns nothing
 instead of another company's rows.

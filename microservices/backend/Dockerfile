@@ -21,7 +21,7 @@ FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONPATH=/app/src \
+    PYTHONPATH=/app/src:/app \
     PATH=/app/.venv/bin:$PATH \
     FASTEMBED_CACHE_PATH=/app/models/fastembed \
     TIKTOKEN_CACHE_DIR=/app/models/tiktoken \
@@ -40,6 +40,7 @@ WORKDIR /app
 COPY --from=build /app/.venv ./.venv
 COPY --from=build --chown=appuser /app/models ./models
 COPY src ./src
+COPY migrations ./migrations
 
 USER appuser
 EXPOSE 8000

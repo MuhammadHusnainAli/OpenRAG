@@ -69,43 +69,71 @@ x-backend-env: &backend-env
   EMAIL_ALLOWLIST: ${EMAIL_ALLOWLIST:-}
 
 services:
-  postgres:
+  # postgres-export and postgres-import carry data over from PostgreSQL 18, once.
+  # Otherwise they exit at once.
+  postgres-export:
     image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - pgdata19:/new
+      - ./infra/postgres/export-18.sh:/export.sh:ro
+    entrypoint: ["sh", "/export.sh"]
+    restart: "no"
+    networks: [data]
+
+  # One server, one database per service: the app, the gateway and tracing. Each has a
+  # login of its own that can't open the others.
+  postgres:
+    image: postgres:19-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
     volumes:
-      - pgdata:/var/lib/postgresql   # PG 18+ images refuse to start with .../data mounted
+      - pgdata19:/var/lib/postgresql
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5002}:5432"   # local access only; never expose publicly
+    depends_on:
+      postgres-export: { condition: service_completed_successfully }
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      # -h: the server that sets up a new data folder doesn't listen on TCP yet
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 20
     networks: [data]
 
-  # One-shot schema bootstrap/upgrade. Applies backend/db/db.sql on every start:
-  # the file is fully idempotent (CREATE … IF NOT EXISTS), so existing databases
-  # pick up new tables and nothing else changes. It runs in one transaction, and
-  # the app services wait for it to succeed.
-  db-init:
-    image: postgres:18-alpine
+  postgres-import:
+    image: postgres:19-alpine
     environment:
-      PGHOST: postgres
-      PGPORT: "5432"
-      PGUSER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
-      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-      PGDATABASE: ${POSTGRES_DB:?set POSTGRES_DB in .env}
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
     volumes:
-      - ./microservices/backend/db/db.sql:/schema/db.sql:ro
+      - pgdata19:/var/lib/postgresql
+      - ./infra/postgres/import-18.sh:/import.sh:ro
+    entrypoint: ["sh", "/import.sh"]
     depends_on:
-      postgres:
-        condition: service_healthy
-    command: ["psql", "-q", "-v", "ON_ERROR_STOP=1", "--single-transaction", "-f", "/schema/db.sql"]
+      postgres: { condition: service_healthy }
+    restart: "no"
+    networks: [data]
+
+  # Brings the schema up to date on every start (microservices/backend/migrations).
+  # Nothing that uses the database starts before this has succeeded.
+  migrate:
+    image: openrag-backend
+    pull_policy: never          # built by the `backend` service
+    environment:
+      OWNER_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+    depends_on:
+      postgres:        { condition: service_healthy }
+      postgres-import: { condition: service_completed_successfully }
+    command: ["python", "-m", "migrations.run"]
     restart: "no"
     networks: [data]
 
@@ -152,7 +180,7 @@ services:
       - "127.0.0.1:${API_PORT:-5001}:8000"   # local access (docs, scripts); users go through `frontend`
     depends_on:
       postgres:   { condition: service_healthy }
-      db-init:    { condition: service_completed_successfully }
+      migrate:    { condition: service_completed_successfully }
       rabbitmq:   { condition: service_healthy }
       qdrant:     { condition: service_started }
     healthcheck:
@@ -172,7 +200,7 @@ services:
       - uploads:/data/uploads
     depends_on:
       postgres:   { condition: service_healthy }
-      db-init:    { condition: service_completed_successfully }
+      migrate:    { condition: service_completed_successfully }
       rabbitmq:   { condition: service_healthy }
       qdrant:     { condition: service_started }
     command: ["celery", "-A", "app.worker.celery_app", "worker", "--loglevel=info", "--concurrency=4"]
@@ -190,7 +218,7 @@ services:
       - uploads:/data/uploads
     depends_on:
       postgres:   { condition: service_healthy }
-      db-init:    { condition: service_completed_successfully }
+      migrate:    { condition: service_completed_successfully }
       rabbitmq:   { condition: service_healthy }
       qdrant:     { condition: service_started }
     command: ["celery", "-A", "app.worker.celery_app", "worker", "--loglevel=info", "--queues=bulk", "--concurrency=${BULK_CONCURRENCY:-4}"]
@@ -230,7 +258,8 @@ services:
     networks: [edge]
 
 volumes:
-  pgdata:
+  pgdata:          # PostgreSQL 18, from before the upgrade. Only ever read
+  pgdata19:
   rabbitmqdata:
   qdrantdata:
   uploads:

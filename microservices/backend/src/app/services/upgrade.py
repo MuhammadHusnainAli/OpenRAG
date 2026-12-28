@@ -1,6 +1,6 @@
 """Brings documents indexed before companies existed up to date.
 
-``db.sql`` upgrades the tables. The search index needs the company on every passage,
+``migrations/`` upgrades the tables. The search index needs the company on every passage,
 or nothing indexed earlier would be found again; page counts and upload dates are
 filled in along the way so that counting covers old files too.
 """

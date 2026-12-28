@@ -1,4 +1,4 @@
-"""SQLAlchemy 2.0 ORM models. The schema mirrors ``backend/db.sql`` (which is the
+"""SQLAlchemy 2.0 ORM models. The schema mirrors ``backend/migrations/`` (which is the
 authoritative DDL applied at container init). Enum/native types are referenced
 with ``create_type=False`` since the SQL file already creates them.
 """

@@ -1,8 +1,7 @@
--- Applied by psql on every start (see `db-init` in docker-compose.yml), as the database
--- owner. Fully idempotent. The app itself connects as `openrag_app`, which is subject
--- to the row-level security policies at the end of this file.
-\getenv app_password APP_DB_PASSWORD
-
+-- The schema as of the first Alembic migration. Fully idempotent, so it also upgrades
+-- databases made before there were migrations. Don't edit it: add a new migration.
+-- The app connects as `openrag_app`, which is subject to the row-level security
+-- policies at the end of this file.
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";   -- gen_random_uuid()
 CREATE EXTENSION IF NOT EXISTS "citext";     -- case-insensitive email column
@@ -489,11 +488,7 @@ $$;
 
 -- THE APP'S OWN LOGIN + ROW-LEVEL SECURITY
 
-SELECT 'CREATE ROLE openrag_app' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'openrag_app')
-\gexec
-ALTER ROLE openrag_app WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD :'app_password';
-GRANT USAGE ON SCHEMA public TO openrag_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO openrag_app;
+-- (the login and its table rights come from migrations/run.py)
 
 REVOKE EXECUTE ON FUNCTION public_agent_tenant(text), public_slug_taken(text), match_documents(text),
     claim_library_documents(integer), company_totals() FROM PUBLIC;
