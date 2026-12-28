@@ -95,8 +95,10 @@ def config() -> Config:
 
 def main() -> None:
     url = make_url(os.environ["OWNER_DATABASE_URL"]).set(drivername="postgresql+psycopg")
-    with _connect(url) as db:
-        db.execute("SELECT pg_advisory_lock(%s)", (_LOCK,))     # until this connection closes
+    # Held until the connection closes. Locks count per database and logins are shared by the
+    # whole server, so everyone takes it in the database that every server has.
+    with _connect(url, "postgres") as lock, _connect(url) as db:
+        lock.execute("SELECT pg_advisory_lock(%s)", (_LOCK,))
         _prepare_server(db, url.database)
         engine = create_engine(
             url,

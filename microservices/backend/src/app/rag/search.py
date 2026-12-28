@@ -1,7 +1,12 @@
 """The one retrieval path: hybrid search -> rerank -> de-duplicate -> expand.
 
 Every query runs inside a ``Scope``. Scopes are only built by the constructors
-below, which require the tenant identifiers, so no call site can forget the filter.
+below, which require the tenant identifiers, so no call site can forget the filter:
+
+    a chat    tenant_id + user_id + session_id, or the company's library
+    library   tenant_id + place
+    an agent  tenant_id + agent_id + version_id
+
 Treat any retrieval path without a scope as a critical bug.
 """
 
@@ -15,12 +20,14 @@ from typing import Literal
 from qdrant_client import models
 
 from app.config import get_settings
+from app.core.logging import get_logger
 from app.rag.embeddings import embed_dense_query, embed_sparse
 from app.rag.index import LIBRARY, point_id
 from app.rag.qdrant import DENSE, SPARSE, qdrant
 from app.rag.rerank import rerank
 
 _settings = get_settings()
+log = get_logger("search")
 
 SearchType = Literal["hybrid", "dense", "sparse"]
 MAX_TOP_K = 20
@@ -30,15 +37,59 @@ _PRECISE = models.SearchParams(
 )
 
 
-@dataclass(frozen=True)
-class Scope:
-    """What a caller may retrieve from. Bound by the server, never by the model."""
-
-    filter: models.Filter
-
-
 def _match(key: str, value: str) -> models.FieldCondition:
     return models.FieldCondition(key=key, match=models.MatchValue(value=value))
+
+
+@dataclass(frozen=True)
+class Scope:
+    """What a caller may retrieve from. Bound by the server, never by the model.
+
+    Holds the ids themselves: Qdrant filters by them, and every passage that comes back
+    is checked against them again (``owns``) before anyone sees it."""
+
+    tenant_id: str
+    # a passage has to match all ids of at least one of these
+    places: tuple[dict[str, str], ...]
+    document_ids: frozenset[str] = frozenset()     # empty: all in the scope
+
+    def __post_init__(self) -> None:
+        ids = [self.tenant_id, *(v for place in self.places for v in place.values())]
+        if not self.places or not all(self.places) or not all(ids):
+            raise ValueError("a scope needs a company and a place in it")
+
+    @property
+    def filter(self) -> models.Filter:
+        places = [
+            models.Filter(must=[_match(key, value) for key, value in place.items()])
+            for place in self.places
+        ]
+        must: list = [_match("tenant_id", self.tenant_id), models.Filter(should=places)]
+        if self.document_ids:
+            wanted = models.MatchAny(any=sorted(self.document_ids))
+            must.append(models.FieldCondition(key="document_id", match=wanted))
+        return models.Filter(must=must)
+
+    def owns(self, payload: dict) -> bool:
+        return (
+            payload.get("tenant_id") == self.tenant_id
+            and any(
+                all(payload.get(key) == value for key, value in place.items())
+                for place in self.places
+            )
+            and (not self.document_ids or payload.get("document_id") in self.document_ids)
+        )
+
+    def only_mine(self, points: list) -> list:
+        """The second check. It never has anything to do unless a filter is broken."""
+        mine = [p for p in points if self.owns(p.payload)]
+        if len(mine) != len(points):
+            log.critical(
+                "search.outside_scope",
+                tenant_id=self.tenant_id,
+                dropped=len(points) - len(mine),
+            )
+        return mine
 
 
 @dataclass(frozen=True)
@@ -70,34 +121,16 @@ def conversation_scope(
     *, tenant_id: str, user_id: str, session_id: str, document_ids: list[str] | None = None
 ) -> Scope:
     """The chat's own files plus the company library."""
-    own = models.Filter(must=[_match("user_id", user_id), _match("session_id", session_id)])
-    must: list = [
-        _match("tenant_id", tenant_id),
-        models.Filter(should=[own, _match("place", LIBRARY)]),
-    ]
-    if document_ids:
-        must.append(
-            models.FieldCondition(key="document_id", match=models.MatchAny(any=document_ids))
-        )
-    return Scope(models.Filter(must=must))
+    own = {"user_id": user_id, "session_id": session_id}
+    return Scope(tenant_id, (own, {"place": LIBRARY}), frozenset(document_ids or ()))
 
 
 def library_scope(*, tenant_id: str) -> Scope:
-    return Scope(
-        models.Filter(must=[_match("tenant_id", tenant_id), _match("place", LIBRARY)])
-    )
+    return Scope(tenant_id, ({"place": LIBRARY},))
 
 
 def agent_scope(*, tenant_id: str, agent_id: str, version_id: str) -> Scope:
-    return Scope(
-        models.Filter(
-            must=[
-                _match("tenant_id", tenant_id),
-                _match("agent_id", agent_id),
-                _match("version_id", version_id),
-            ]
-        )
-    )
+    return Scope(tenant_id, ({"agent_id": agent_id, "version_id": version_id},))
 
 
 def _hit(payload: dict, score: float) -> dict:
@@ -116,7 +149,7 @@ def _hit(payload: dict, score: float) -> dict:
 
 
 async def _candidates(
-    flt: models.Filter, query: str, search_type: SearchType, limit: int
+    scope: Scope, flt: models.Filter, query: str, search_type: SearchType, limit: int
 ) -> list[dict]:
     common = {"query_filter": flt, "limit": limit, "with_payload": True}
     collection = _settings.qdrant_collection
@@ -146,7 +179,7 @@ async def _candidates(
             query=models.FusionQuery(fusion=models.Fusion.RRF),
             **common,
         )
-    return [_hit(p.payload, p.score) for p in res.points]
+    return [_hit(p.payload, p.score) for p in scope.only_mine(res.points)]
 
 
 def _distinct(hits: list[dict]) -> list[dict]:
@@ -172,7 +205,7 @@ async def search(
     top_k = max(1, min(top_k, MAX_TOP_K))
     shortlist = max(top_k, _settings.rerank_candidates) if _settings.rerank_model else top_k * 2
     flt = models.Filter(must=[*scope.filter.must, *(narrow.conditions() if narrow else [])])
-    hits = await _candidates(flt, query, search_type, shortlist)
+    hits = await _candidates(scope, flt, query, search_type, shortlist)
     return (await rerank(query, _distinct(hits)))[:top_k]
 
 
@@ -192,10 +225,11 @@ async def read_chunks(scope: Scope, document_id: str, start: int, count: int) ->
         limit=count,
         with_payload=True,
     )
-    return sorted((_hit(p.payload, 1.0) for p in points), key=lambda h: h["chunk_index"])
+    hits = [_hit(p.payload, 1.0) for p in scope.only_mine(points)]
+    return sorted(hits, key=lambda h: h["chunk_index"])
 
 
-async def with_neighbours(hits: list[dict]) -> list[dict]:
+async def with_neighbours(scope: Scope, hits: list[dict]) -> list[dict]:
     """Small chunks rank precisely but can cut an explanation short. Add the text just
     before and after the best hits as ``context`` for the model."""
     taken = {(h["document_id"], h["chunk_index"]) for h in hits}
@@ -207,11 +241,10 @@ async def with_neighbours(hits: list[dict]) -> list[dict]:
                 wanted[point_id(*key)] = key
     if not wanted:
         return hits
-    # ids derive from the hit's own document, so this can't leave the hit's scope
     points = await qdrant.retrieve(
-        _settings.qdrant_collection, ids=list(wanted), with_payload=["text"]
+        _settings.qdrant_collection, ids=list(wanted), with_payload=True
     )
-    texts = {wanted[str(p.id)]: p.payload["text"] for p in points}
+    texts = {wanted[str(p.id)]: p.payload["text"] for p in scope.only_mine(points)}
     return [
         {
             **h,

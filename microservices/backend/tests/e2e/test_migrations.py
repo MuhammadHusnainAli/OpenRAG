@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import subprocess
 import sys
@@ -20,9 +21,9 @@ pytestmark = pytest.mark.e2e
 _OLD = Path(__file__).parent / "schema_before_migrations.sql"
 
 
-async def _migrate(database: str) -> str:
+def _run(database: str) -> str:
     url = owner_engine.url.set(database=database).render_as_string(hide_password=False)
-    done = subprocess.run(  # noqa: ASYNC221
+    done = subprocess.run(
         [sys.executable, "-m", "migrations.run"],
         env={**os.environ, "OWNER_DATABASE_URL": url, "APP_DB_PASSWORD": "app-password"},
         capture_output=True, text=True, timeout=60,
@@ -70,7 +71,7 @@ async def test_an_old_database_is_upgraded_and_keeps_its_data(old_database):
     name, engine = old_database
     head = ScriptDirectory.from_config(config()).get_current_head()
     for _ in range(2):      # every deploy runs it again
-        assert f"at migration {head}" in await _migrate(name)
+        assert f"at migration {head}" in _run(name)
         async with engine.connect() as db:
             users = (await db.execute(text(
                 "SELECT email, role, t.name FROM users u JOIN tenants t ON t.id = u.tenant_id "
@@ -86,9 +87,18 @@ async def test_an_old_database_is_upgraded_and_keeps_its_data(old_database):
             assert await db.scalar(text("SELECT file_type FROM documents")) == "pdf"
 
 
+async def test_overlapping_deploys_wait_for_each_other(old_database):
+    name, _engine = old_database
+    head = ScriptDirectory.from_config(config()).get_current_head()
+    results = await asyncio.gather(
+        *(asyncio.to_thread(_run, db) for db in (name, name, owner_engine.url.database, name))
+    )
+    assert all(f"at migration {head}" in out for out in results)
+
+
 async def test_both_ways_lead_to_the_same_schema(old_database):
     name, engine = old_database
-    await _migrate(name)
+    _run(name)
     query = ("SELECT table_name, column_name, data_type, is_nullable FROM "
              "information_schema.columns WHERE table_schema = 'public' ORDER BY 1, 2")
     async with engine.connect() as db:

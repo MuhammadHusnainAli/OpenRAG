@@ -4,6 +4,7 @@
         python -m app.cli import /import --as someone@company.com
     docker compose exec backend python -m app.cli make-operator someone@company.com
     docker compose exec backend python -m app.cli evaluate --as someone@company.com
+    docker compose exec backend python -m app.cli reindex
 """
 
 from __future__ import annotations
@@ -14,13 +15,17 @@ import os
 import sys
 from collections.abc import Iterator
 
+from sqlalchemy import select, true, update
+
+from app.core.celery_app import enqueue
 from app.core.db import engine, system_session, tenant_session
-from app.data.models import User
+from app.data.models import AgentDocument, DocStatus, Document, Tenant, User
 from app.data.repositories import feedback as feedback_repo
 from app.data.repositories import users as user_repo
 from app.rag.parsing import ALLOWED_TYPES
 from app.rag.search import library_scope, search
 from app.services import library_service
+from app.services.ingestion import INGEST_AGENT_TASK, INGEST_TASK
 from app.utils.files import UploadRejected
 
 _PARALLEL = 8
@@ -106,12 +111,47 @@ async def evaluate(email: str, limit: int) -> None:
     print(f"mean reciprocal rank: {sum(1 / r for r in found) / len(ranks):.2f}")
 
 
+async def reindex() -> None:
+    """Reads every document again: after restoring a backup on a new server, or after
+    changing the embedding model or the size of passages."""
+    async with system_session() as db:
+        companies = list(await db.scalars(select(Tenant.id)))
+    count = 0
+    for company in companies:
+        async with tenant_session(company) as db:
+            # nothing to hand over: library documents are picked up from the table
+            library = await db.execute(
+                update(Document)
+                .where(Document.conversation_id.is_(None))
+                .values(status=DocStatus.pending, queued_at=None, stalls=0, error=None)
+            )
+            count += library.rowcount
+            others = []
+            for model, task, where in (
+                (Document, INGEST_TASK, Document.conversation_id.is_not(None)),
+                (AgentDocument, INGEST_AGENT_TASK, true()),
+            ):
+                ids = await db.scalars(
+                    update(model).where(where)
+                    .values(status=DocStatus.pending, error=None).returning(model.id)
+                )
+                others += [(task, str(i)) for i in ids]
+            await db.commit()
+        for task, document_id in others:
+            if not await enqueue(task, document_id, str(company)):
+                sys.exit("RabbitMQ can't be reached. Run this again when it is back.")
+        count += len(others)
+    print(f"{count:,} documents are read again in the background.")
+
+
 async def _main(args: argparse.Namespace) -> None:
     try:
         if args.command == "import":
             await import_folder(args.folder, args.email)
         elif args.command == "make-operator":
             await make_operator(args.email)
+        elif args.command == "reindex":
+            await reindex()
         else:
             await evaluate(args.email, args.limit)
     finally:
@@ -129,6 +169,7 @@ def main() -> None:
     p = commands.add_parser("evaluate", help="measure search against helpful answers")
     p.add_argument("--as", dest="email", required=True, help="any member of the company")
     p.add_argument("--limit", type=int, default=200)
+    commands.add_parser("reindex", help="read every document on this server again")
     asyncio.run(_main(parser.parse_args()))
 
 

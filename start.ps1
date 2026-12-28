@@ -154,7 +154,7 @@ function Save-Backup([string]$Folder) {
     docker compose cp backend:/data/uploads "$Folder/uploads"
     if ($LASTEXITCODE -ne 0) { Fail 'The uploaded files could not be copied.' }
     Write-Host "Saved to $Folder. Keep a copy of .env with it, but not in the same place."
-    Write-Host 'The search index is not in it: after a restore on a new server, documents have to be read again.'
+    Write-Host 'The search index is not in it: after a restore on a new server, run: docker compose exec backend python -m app.cli reindex'
 }
 
 function Restore-Backup([string]$Folder) {

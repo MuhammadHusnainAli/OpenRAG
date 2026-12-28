@@ -9,6 +9,7 @@
 #   ./start.sh restore <folder>   replace the current data with a backup
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
+export MSYS_NO_PATHCONV=1      # Git Bash on Windows rewrites paths like /data otherwise
 PROJECT=${COMPOSE_PROJECT_NAME:-openrag}
 
 say()  { printf '%s\n' "$*"; }
@@ -129,7 +130,7 @@ backup() {
   in_postgres 'rm /tmp/openrag.dump'
   docker compose cp backend:/data/uploads "$dir/uploads"
   say "Saved to $dir. Keep a copy of .env with it, but not in the same place."
-  say "The search index is not in it: after a restore on a new server, documents have to be read again."
+  say "The search index is not in it: after a restore on a new server, run: docker compose exec backend python -m app.cli reindex"
 }
 
 restore() {

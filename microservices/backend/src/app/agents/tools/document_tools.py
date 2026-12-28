@@ -147,7 +147,7 @@ def make_document_tools(
             if not hits:
                 return "No matching passages. Try other wording or fewer filters.", "0 passages"
             files = len({h["document_id"] for h in hits})
-            hits = [clean(h) for h in await with_neighbours(hits)]
+            hits = [clean(h) for h in await with_neighbours(scope, hits)]
             text = "\n\n".join(_passage(sources.number(h), h) for h in hits)
             return text, f"{_count(len(hits), 'passage')} from {_count(files, 'file')}"
 

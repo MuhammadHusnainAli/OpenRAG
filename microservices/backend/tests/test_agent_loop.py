@@ -45,7 +45,7 @@ def run(monkeypatch):
     async def fake_search(_scope, _query, **_kw):
         return found
 
-    async def same(hits):
+    async def same(_scope, hits):
         return hits
 
     async def fake_read(_scope, _doc, start, _count):

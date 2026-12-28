@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import datetime as dt
 
+import pytest
 from qdrant_client import models
 
-from app.rag.search import SearchFilter, agent_scope, conversation_scope, library_scope
+from app.rag.search import Scope, SearchFilter, agent_scope, conversation_scope, library_scope
 
 
 def _required(flt: models.Filter) -> dict:
@@ -28,7 +29,42 @@ def test_a_chat_reads_its_own_files_and_the_library():
     [either] = [c for c in scope.filter.must if isinstance(c, models.Filter)]
     own, library = either.should
     assert _required(own) == {"user_id": "u", "session_id": "s"}
-    assert (library.key, library.match.value) == ("place", "library")
+    assert _required(library) == {"place": "library"}
+
+
+def test_an_agent_reads_one_version_of_itself():
+    scope = agent_scope(tenant_id="t", agent_id="a", version_id="v")
+    [place] = [c for c in scope.filter.must if isinstance(c, models.Filter)]
+    assert [_required(p) for p in place.should] == [{"agent_id": "a", "version_id": "v"}]
+
+
+def test_a_passage_is_checked_again_after_the_search():
+    chat = conversation_scope(tenant_id="t", user_id="u", session_id="s")
+    mine = {"tenant_id": "t", "user_id": "u", "session_id": "s", "document_id": "d"}
+    shared = {"tenant_id": "t", "user_id": "other", "place": "library", "document_id": "d"}
+    assert chat.owns(mine) and chat.owns(shared)
+    for wrong in ({"tenant_id": "x"}, {"user_id": "x"}, {"session_id": "x"}):
+        assert not chat.owns(mine | wrong)
+    assert not chat.owns(shared | {"tenant_id": "x"})
+    assert not chat.owns({"document_id": "d"})
+    picked = conversation_scope(tenant_id="t", user_id="u", session_id="s", document_ids=["d"])
+    assert picked.owns(mine) and not picked.owns(mine | {"document_id": "e"})
+
+    agent = agent_scope(tenant_id="t", agent_id="a", version_id="v")
+    passage = {"tenant_id": "t", "agent_id": "a", "version_id": "v"}
+    assert agent.owns(passage) and not agent.owns(mine)
+    assert not any(agent.owns(passage | {key: "x"}) for key in passage)
+
+
+def test_a_scope_without_ids_is_refused():
+    for bad in (
+        lambda: library_scope(tenant_id=""),
+        lambda: agent_scope(tenant_id="t", agent_id="", version_id="v"),
+        lambda: Scope("t", ()),
+        lambda: Scope("t", ({},)),
+    ):
+        with pytest.raises(ValueError):
+            bad()
 
 
 def test_selected_documents_narrow_a_chat():
