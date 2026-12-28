@@ -101,7 +101,7 @@ services:
       PGDATABASE: ${POSTGRES_DB:?set POSTGRES_DB in .env}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
     volumes:
-      - ./backend/db/db.sql:/schema/db.sql:ro
+      - ./microservices/backend/db/db.sql:/schema/db.sql:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -143,7 +143,7 @@ services:
   backend:
     image: openrag-backend
     build:
-      context: ./backend
+      context: ./microservices/backend
       dockerfile: Dockerfile
     environment: *backend-env
     volumes:
@@ -214,7 +214,7 @@ services:
 
   # The only service reachable from outside: serves the UI, proxies /api and /mcp.
   frontend:
-    build: ./frontend
+    build: ./microservices/frontend
     environment:
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
     ports:

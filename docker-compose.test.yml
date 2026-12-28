@@ -16,7 +16,7 @@ services:
       POSTGRES_DB: openrag_test
       APP_DB_PASSWORD: app-password
     volumes:
-      - ./backend/db/db.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./microservices/backend/db/db.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     healthcheck:
       # -h: only succeeds once the init scripts are done and TCP is open
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U openrag -d openrag_test"]
@@ -40,7 +40,7 @@ services:
 
   tests:
     build:
-      context: ./backend
+      context: ./microservices/backend
       dockerfile: Dockerfile.test
     environment:
       APP_ENV: development
