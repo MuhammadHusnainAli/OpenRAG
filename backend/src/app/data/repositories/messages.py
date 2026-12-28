@@ -21,6 +21,8 @@ async def add(
     *,
     citations: list | None = None,
     token_usage: dict | None = None,
+    steps: list | None = None,
+    complete: bool = True,
 ) -> Message:
     msg = Message(
         conversation_id=conversation_id,
@@ -28,6 +30,8 @@ async def add(
         content=content,
         citations=citations,
         token_usage=token_usage,
+        steps=steps,
+        complete=complete,
     )
     db.add(msg)
     await db.flush()

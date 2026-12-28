@@ -1,0 +1,22 @@
+# secrets — only .env.example is committed
+.env
+.env.*
+!.env.example
+
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+
+.idea/
+.vscode/
+.DS_Store
+
+node_modules/
+dist/
+*.tsbuildinfo

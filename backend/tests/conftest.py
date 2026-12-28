@@ -12,6 +12,7 @@ os.environ.setdefault(
 os.environ.setdefault("RABBITMQ_URL", "amqp://guest:guest@localhost:5672//")
 os.environ.setdefault("APP_ENV", "development")
 os.environ.setdefault("COOKIE_SECURE", "false")
+os.environ.setdefault("RERANK_MODEL", "")  # no model download; tested separately
 os.environ.setdefault("REQUIRE_EMAIL_VERIFICATION", "false")
 
 # The integration/ and e2e/ suites need real Postgres + Qdrant + RabbitMQ and the

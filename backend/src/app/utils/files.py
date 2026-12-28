@@ -20,7 +20,7 @@ import magic
 from fastapi import UploadFile
 
 from app.config import get_settings
-from app.rag.parsing import ALLOWED_TYPES
+from app.rag.parsing import ALLOWED_TYPES, type_matches
 
 _settings = get_settings()
 _READ_CHUNK = 1024 * 1024  # 1 MiB
@@ -34,11 +34,19 @@ def _ext_of(filename: str) -> str:
     return os.path.splitext(filename or "")[1].lower()
 
 
-def _safe_unlink(path: str) -> None:
+def safe_unlink(path: str) -> None:
     try:
         os.remove(path)
     except OSError:
         pass
+
+
+def _display_name(filename: str, ext: str) -> str:
+    """Client-supplied name made safe to store: no path, no control characters, and
+    short enough for the column."""
+    base = os.path.basename(filename.replace("\\", "/"))
+    stem = "".join(c for c in os.path.splitext(base)[0] if c.isprintable()).strip()
+    return f"{stem[: 255 - len(ext)] or 'upload'}{ext}"
 
 
 async def _stream_to(file: UploadFile, dest_dir: str) -> dict:
@@ -66,23 +74,23 @@ async def _stream_to(file: UploadFile, dest_dir: str) -> dict:
                     head += chunk[: 2048 - len(head)]
                 hasher.update(chunk)
                 out.write(chunk)
-    except UploadRejected:
-        _safe_unlink(storage_path)
+    except BaseException:  # rejected, disk full or client gone: no partial files
+        safe_unlink(storage_path)
         raise
     finally:
         await file.close()
 
     if size == 0:
-        _safe_unlink(storage_path)
+        safe_unlink(storage_path)
         raise UploadRejected("Empty file.")
 
     sniffed = magic.from_buffer(head, mime=True)
-    if sniffed not in ALLOWED_TYPES[ext]:
-        _safe_unlink(storage_path)
+    if not type_matches(ext, sniffed):
+        safe_unlink(storage_path)
         raise UploadRejected("File content does not match its extension.")
 
     return {
-        "filename": os.path.basename(file.filename or f"upload{ext}"),
+        "filename": _display_name(file.filename or "", ext),
         "content_type": sniffed,
         "size_bytes": size,
         "sha256": hasher.hexdigest(),

@@ -11,12 +11,20 @@ from __future__ import annotations
 
 import time
 
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
 # jti -> expiry (epoch seconds)
 _revoked: dict[str, float] = {}
 
 
+_PRUNE_AT = 10_000  # sweep expired entries once the map grows past this
+
+
 def add(jti: str, exp_epoch: float) -> None:
     if exp_epoch > time.time():
+        if len(_revoked) >= _PRUNE_AT:
+            prune()
         _revoked[jti] = exp_epoch
 
 
@@ -33,6 +41,17 @@ def is_revoked(jti: str) -> bool:
 def bulk_load(entries: list[tuple[str, float]]) -> None:
     for jti, exp in entries:
         add(jti, exp)
+
+
+async def load_active(db: AsyncSession) -> list[tuple[str, float]]:
+    """All not-yet-expired revoked JTIs from Postgres, to (re)warm the cache."""
+    rows = await db.execute(
+        text(
+            "SELECT jti, EXTRACT(EPOCH FROM expires_at) FROM revoked_access_tokens "
+            "WHERE expires_at > now()"
+        )
+    )
+    return [(r[0], float(r[1])) for r in rows.all()]
 
 
 def prune() -> None:

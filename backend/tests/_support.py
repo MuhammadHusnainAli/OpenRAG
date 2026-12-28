@@ -83,9 +83,7 @@ def _mock_models(monkeypatch):
         }
 
     monkeypatch.setattr("app.services.chat_service.stream_agent", fake_stream)
-    monkeypatch.setattr(
-        "app.services.agent_chat_service.stream_agent_knowledge", fake_stream
-    )
+    monkeypatch.setattr("app.services.agent_chat_service.stream_agent", fake_stream)
 
 
 @pytest_asyncio.fixture
@@ -113,6 +111,19 @@ async def make_user():
     yield _make
     for c in clients:
         await c.aclose()
+
+
+async def set_tokens_used(email: str, tokens: int) -> None:
+    async with session_scope() as db:
+        await db.execute(
+            text(
+                "INSERT INTO token_usage_daily (user_id, usage_date, tokens_used) "
+                "SELECT id, CURRENT_DATE, :t FROM users WHERE email = :e "
+                "ON CONFLICT (user_id, usage_date) DO UPDATE SET tokens_used = :t"
+            ),
+            {"t": tokens, "e": email},
+        )
+        await db.commit()
 
 
 def upload_file(name: str = "doc.txt", body: bytes = b"The capital of France is Paris."):

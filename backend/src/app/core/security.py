@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import hashlib
 import secrets
@@ -16,7 +17,7 @@ import uuid
 
 import jwt
 from argon2 import PasswordHasher
-from argon2.exceptions import InvalidHashError, VerifyMismatchError
+from argon2.exceptions import InvalidHashError, VerificationError
 
 from app.config import get_settings
 
@@ -24,6 +25,7 @@ _settings = get_settings()
 _ph = PasswordHasher()  # argon2id with modern defaults
 
 ALGORITHM = "HS256"
+API_KEY_PREFIX = "orag_"
 
 
 #  passwords 
@@ -34,8 +36,22 @@ def hash_password(password: str) -> str:
 def verify_password(password: str, password_hash: str) -> bool:
     try:
         return _ph.verify(password_hash, password)
-    except (VerifyMismatchError, InvalidHashError, Exception):
+    except (VerificationError, InvalidHashError):
         return False
+
+
+# verified against when the account doesn't exist, so timing doesn't reveal it
+_DUMMY_HASH = _ph.hash(secrets.token_urlsafe(16))
+
+
+async def verify_password_async(password: str, password_hash: str | None) -> bool:
+    """argon2 is deliberately slow (~50 ms CPU): keep it off the event loop."""
+    ok = await asyncio.to_thread(verify_password, password, password_hash or _DUMMY_HASH)
+    return ok and password_hash is not None
+
+
+async def hash_password_async(password: str) -> str:
+    return await asyncio.to_thread(hash_password, password)
 
 
 def needs_rehash(password_hash: str) -> bool:
@@ -48,7 +64,7 @@ def needs_rehash(password_hash: str) -> bool:
 #  access JWT
 def create_access_token(user_id: str | uuid.UUID) -> tuple[str, str, dt.datetime]:
     """Return (token, jti, expires_at)."""
-    now = dt.datetime.now(dt.timezone.utc)
+    now = dt.datetime.now(dt.UTC)
     expires_at = now + dt.timedelta(minutes=_settings.access_token_ttl_min)
     jti = uuid.uuid4().hex
     payload = {

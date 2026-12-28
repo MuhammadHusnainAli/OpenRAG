@@ -17,8 +17,10 @@ async def create(db: AsyncSession, user: User, title: str | None) -> Conversatio
     return await conv_repo.create(db, user_id=user.id, title=title or "New chat")
 
 
-async def list_for_user(db: AsyncSession, user: User) -> list[Conversation]:
-    return await conv_repo.list_for_user(db, user.id)
+async def list_for_user(
+    db: AsyncSession, user: User, *, limit: int, offset: int
+) -> list[Conversation]:
+    return await conv_repo.list_for_user(db, user.id, limit=limit, offset=offset)
 
 
 async def get_owned_or_404(

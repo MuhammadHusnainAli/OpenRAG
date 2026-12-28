@@ -37,12 +37,15 @@ async def create_refresh(
 
 
 async def get_refresh_by_hash(db: AsyncSession, token_hash: str) -> RefreshToken | None:
-    res = await db.execute(select(RefreshToken).where(RefreshToken.token_hash == token_hash))
+    # row lock: two concurrent refreshes must not both rotate the same token
+    res = await db.execute(
+        select(RefreshToken).where(RefreshToken.token_hash == token_hash).with_for_update()
+    )
     return res.scalar_one_or_none()
 
 
 async def mark_refresh_used(db: AsyncSession, rt: RefreshToken) -> None:
-    rt.used_at = dt.datetime.now(dt.timezone.utc)
+    rt.used_at = dt.datetime.now(dt.UTC)
     await db.flush()
 
 
@@ -51,6 +54,13 @@ async def revoke_refresh_family(db: AsyncSession, family_id: uuid.UUID) -> None:
         update(RefreshToken)
         .where(RefreshToken.family_id == family_id)
         .values(revoked=True)
+    )
+    await db.flush()
+
+
+async def revoke_all_refresh(db: AsyncSession, user_id: uuid.UUID) -> None:
+    await db.execute(
+        update(RefreshToken).where(RefreshToken.user_id == user_id).values(revoked=True)
     )
     await db.flush()
 
@@ -91,7 +101,9 @@ async def create_password_reset(
 
 async def get_password_reset(db: AsyncSession, token_hash: str) -> PasswordResetToken | None:
     res = await db.execute(
-        select(PasswordResetToken).where(PasswordResetToken.token_hash == token_hash)
+        select(PasswordResetToken)
+        .where(PasswordResetToken.token_hash == token_hash)
+        .with_for_update()
     )
     return res.scalar_one_or_none()
 

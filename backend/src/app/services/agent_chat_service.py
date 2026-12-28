@@ -1,8 +1,9 @@
 """Chat orchestration for custom agents.
 
 Authenticated chat persists to a conversation bound to the agent + version (so
-owners and granted users keep history). Public chat (anonymous, key-gated) is
-stateless — no DB writes — and accepts optional prior turns from the client.
+owners and granted users keep history) and is charged to the caller. Public chat
+(anonymous, optionally key-gated) stores no messages, accepts prior turns from the
+client, and is charged to the agent's owner — somebody has to pay for it.
 """
 
 from __future__ import annotations
@@ -11,115 +12,95 @@ from collections.abc import AsyncGenerator
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents.agents import stream_agent_knowledge
-from app.config import get_settings
-from app.core import cache
-from app.core.logging import get_logger
+from app.agents.agents import stream_agent
+from app.agents.tools import DocumentInfo
+from app.core.db import session_scope
 from app.data.models import Agent, AgentVersion, Conversation, User
+from app.data.repositories import agents as agent_repo
 from app.data.repositories import conversations as conv_repo
 from app.data.repositories import messages as msg_repo
-from app.services.errors import BudgetExceeded, NotFound
-
-_settings = get_settings()
-log = get_logger("agent_chat")
-
-_MAX_PUBLIC_HISTORY = 20
+from app.rag.search import agent_scope
+from app.services import budget, turns
+from app.services.chat_service import title_from
+from app.services.errors import NotFound
 
 
-async def get_or_create_conversation(
-    db: AsyncSession, agent: Agent, version: AgentVersion, user: User, conversation_id: str | None
+async def _get_or_create_conversation(
+    db: AsyncSession,
+    agent: Agent,
+    version: AgentVersion,
+    user: User,
+    message: str,
+    conversation_id: str | None,
 ) -> Conversation:
     if conversation_id:
         conv = await conv_repo.get_owned(db, conversation_id, user.id)
         if conv is None or conv.agent_id != agent.id:
             raise NotFound("Conversation not found.")
         return conv
-    conv = await conv_repo.create(db, user_id=user.id, title=f"{agent.name}")
+    conv = await conv_repo.create(db, user_id=user.id, title=title_from(message))
     conv.agent_id = agent.id
     conv.agent_version_id = version.id
     await db.flush()
     return conv
 
 
-async def stream_chat(
+def _events(
+    agent: Agent, version: AgentVersion, message: str, history: list[dict]
+) -> AsyncGenerator[dict, None]:
+    async def load_documents() -> list[DocumentInfo]:
+        async with session_scope() as db:
+            docs = await agent_repo.list_documents(db, version.id)
+        return [DocumentInfo(str(d.id), d.filename, d.status.value, d.chunk_count) for d in docs]
+
+    return stream_agent(
+        scope=agent_scope(agent_id=str(agent.id), version_id=str(version.id)),
+        load_documents=load_documents,
+        instructions=version.system_prompt,
+        model=version.model,
+        history=history,
+        user_message=message,
+    )
+
+
+async def start_chat(
     db: AsyncSession,
     agent: Agent,
     version: AgentVersion,
     user: User,
-    conversation: Conversation,
     message: str,
+    conversation_id: str | None = None,
 ) -> AsyncGenerator[dict, None]:
-    used = await cache.get_daily_tokens(db, user.id)
-    if used >= _settings.max_tokens_per_user_day:
-        raise BudgetExceeded("Daily token budget exhausted. Try again tomorrow.")
-
-    history = await msg_repo.history_as_llm(db, conversation.id)
-    await msg_repo.add(db, conversation.id, "user", message)
-    await db.commit()
-
-    collected, citations, usage = "", [], {}
-    try:
-        async for ev in stream_agent_knowledge(
-            agent_id=str(agent.id),
-            version_id=str(version.id),
-            system_prompt=version.system_prompt,
-            model=version.model,
-            history=history,
-            user_message=message,
-        ):
-            if ev["type"] == "token":
-                collected += ev["data"]
-                yield ev
-            elif ev["type"] == "done":
-                citations = ev["citations"]
-                usage = ev.get("usage", {})
-    except Exception as exc:  # noqa: BLE001
-        log.error("agent_chat.error", agent_id=str(agent.id), error=str(exc))
-        if collected:
-            await msg_repo.add(db, conversation.id, "assistant", collected, citations=citations)
-            await db.commit()
-        yield {"type": "error", "data": "The agent hit an error. Please retry."}
-        return
-
-    await msg_repo.add(
-        db, conversation.id, "assistant", collected, citations=citations, token_usage=usage or None
+    await budget.ensure_available(db, user.id)
+    conv = await _get_or_create_conversation(
+        db, agent, version, user, message, conversation_id
     )
-    total = int(usage.get("total_tokens", 0)) if usage else 0
-    if total:
-        await cache.add_daily_tokens(db, user.id, total)
+
+    history = await msg_repo.history_as_llm(db, conv.id)
+    await msg_repo.add(db, conv.id, "user", message)
+    await conv_repo.touch(db, conv.id)
     await db.commit()
-    yield {"type": "done", "citations": citations, "conversation_id": str(conversation.id)}
+
+    return turns.run(
+        _events(agent, version, message, history),
+        payer_id=user.id,
+        message=message,
+        history=history,
+        conversation_id=conv.id,
+    )
 
 
-async def stream_public(
+async def start_public_chat(
+    db: AsyncSession,
     agent: Agent,
     version: AgentVersion,
     message: str,
-    history: list[dict] | None = None,
+    history: list[dict],
 ) -> AsyncGenerator[dict, None]:
-    """Anonymous, stateless agent chat (no persistence)."""
-    clean_history = [
-        {"role": h["role"], "content": h["content"]}
-        for h in (history or [])
-        if h.get("role") in ("user", "assistant") and h.get("content")
-    ][-_MAX_PUBLIC_HISTORY:]
-
-    citations = []
-    try:
-        async for ev in stream_agent_knowledge(
-            agent_id=str(agent.id),
-            version_id=str(version.id),
-            system_prompt=version.system_prompt,
-            model=version.model,
-            history=clean_history,
-            user_message=message,
-        ):
-            if ev["type"] == "token":
-                yield ev
-            elif ev["type"] == "done":
-                citations = ev["citations"]
-    except Exception as exc:  # noqa: BLE001
-        log.error("agent_chat.public_error", agent_id=str(agent.id), error=str(exc))
-        yield {"type": "error", "data": "The agent hit an error. Please retry."}
-        return
-    yield {"type": "done", "citations": citations}
+    await budget.ensure_available(db, agent.owner_id)
+    return turns.run(
+        _events(agent, version, message, history),
+        payer_id=agent.owner_id,
+        message=message,
+        history=history,
+    )

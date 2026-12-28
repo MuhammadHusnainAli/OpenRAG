@@ -84,10 +84,14 @@ CREATE TABLE IF NOT EXISTS messages (
     conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     role            VARCHAR(20) NOT NULL,               -- user | assistant | tool | system
     content         TEXT NOT NULL,
-    citations       JSONB,                              -- [{document_id, chunk_index, score, source}]
+    citations       JSONB,                              -- [{n, document_id, chunk_index, source, section, page, score, text}]
     token_usage     JSONB,                              -- {input, output, total}
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- [{id, tool, label, status, detail}]: what the agent did to produce the answer
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS steps JSONB;
+-- false: the answer was cut short (stopped by the user, or an error)
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS complete BOOLEAN NOT NULL DEFAULT TRUE;
 CREATE INDEX IF NOT EXISTS ix_messages_conversation_id ON messages (conversation_id);
 CREATE INDEX IF NOT EXISTS ix_messages_conv_created ON messages (conversation_id, created_at);
 
@@ -198,6 +202,20 @@ CREATE TABLE IF NOT EXISTS revoked_access_tokens (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS ix_revoked_access_expires ON revoked_access_tokens (expires_at);
+
+-- Personal API keys for programmatic access. Only the SHA-256 hash is stored;
+-- key_prefix is the non-secret head shown in listings.
+CREATE TABLE IF NOT EXISTS api_keys (
+    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name         VARCHAR(100) NOT NULL,
+    key_prefix   VARCHAR(16) NOT NULL,
+    key_hash     VARCHAR(64) NOT NULL UNIQUE,
+    last_used_at TIMESTAMPTZ,
+    expires_at   TIMESTAMPTZ,                           -- NULL => never expires
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_api_keys_user_id ON api_keys (user_id);
 
 -- Single-use, short-TTL, hashed email-verification tokens.
 CREATE TABLE IF NOT EXISTS email_verification_tokens (

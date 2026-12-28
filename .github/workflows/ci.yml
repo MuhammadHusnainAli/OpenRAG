@@ -1,13 +1,14 @@
 name: CI
 
-# Run on every push to main and on PRs targeting main. This is purely a
-# verification pipeline  it builds the images and runs the full test suite.
-# Nothing is deployed anywhere.
+# Verification only — nothing is deployed anywhere.
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+
+permissions:
+  contents: read
 
 # Cancel superseded runs on the same ref to save CI minutes.
 concurrency:
@@ -15,27 +16,58 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: Build images & run test suite
+  lint:
+    name: Lint & lockfile
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - run: pipx install uv==0.12.9
+      - run: uv lock --check
+      - run: uvx ruff@0.17.8 check .
 
-      - name: Build the production backend image (Dockerfile sanity check)
-        run: docker build -f backend/Dockerfile -t openrag-backend:ci backend
+  frontend:
+    name: Frontend (lint, types, tests, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
 
-      - name: Run full test suite (unit + integration + e2e via the test profile)
-        run: |
-          docker compose --profile test up tests \
-            --build \
-            --abort-on-container-exit \
-            --exit-code-from tests
+  test:
+    name: Test suite (unit + integration + e2e)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          docker compose -f docker-compose.test.yml up --build \
+            --abort-on-container-exit --exit-code-from tests
 
-      - name: Dump service logs on failure
+  smoke:
+    name: Production stack boots
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start it the way users do
+        run: APP_ENV=production ./start.sh
+      - run: curl --fail --silent --show-error http://localhost:3000/api/health/ready
+      - run: curl --fail --silent --show-error http://localhost:3000/agents
+      - name: Logs on failure
         if: failure()
-        run: docker compose --profile test logs
-
-      - name: Tear down
-        if: always()
-        run: docker compose --profile test down -v
+        run: docker compose logs --tail 200

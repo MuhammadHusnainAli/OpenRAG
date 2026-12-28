@@ -17,7 +17,9 @@ from app.data.models import (
     AgentDocument,
     AgentVersion,
     AgentVersionStatus,
+    AgentVisibility,
     DocStatus,
+    User,
 )
 
 
@@ -66,7 +68,7 @@ async def list_shared_agents(db: AsyncSession, user_id: uuid.UUID) -> list[Agent
     res = await db.execute(
         select(Agent)
         .join(AgentAccess, AgentAccess.agent_id == Agent.id)
-        .where(AgentAccess.user_id == user_id)
+        .where(AgentAccess.user_id == user_id, Agent.visibility != AgentVisibility.private)
         .order_by(Agent.updated_at.desc())
     )
     return list(res.scalars().all())
@@ -161,7 +163,7 @@ async def publish_version(
     version.version_number = number
     version.status = status
     version.change_summary = change_summary
-    version.published_at = dt.datetime.now(dt.timezone.utc)
+    version.published_at = dt.datetime.now(dt.UTC)
     await db.flush()
     return version
 
@@ -276,6 +278,23 @@ async def has_access(db: AsyncSession, agent_id: uuid.UUID, user_id: uuid.UUID) 
     return grant is not None
 
 
-async def list_access(db: AsyncSession, agent_id: uuid.UUID) -> list[AgentAccess]:
-    res = await db.execute(select(AgentAccess).where(AgentAccess.agent_id == agent_id))
-    return list(res.scalars().all())
+async def list_access(db: AsyncSession, agent_id: uuid.UUID) -> list[dict]:
+    res = await db.execute(
+        select(AgentAccess.user_id, User.email, AgentAccess.created_at)
+        .join(User, User.id == AgentAccess.user_id)
+        .where(AgentAccess.agent_id == agent_id)
+        .order_by(AgentAccess.created_at)
+    )
+    return [dict(row) for row in res.mappings()]
+
+
+async def has_unindexed_documents(db: AsyncSession, version_id: uuid.UUID) -> bool:
+    res = await db.execute(
+        select(AgentDocument.id)
+        .where(
+            AgentDocument.version_id == version_id,
+            AgentDocument.status.in_((DocStatus.pending, DocStatus.processing)),
+        )
+        .limit(1)
+    )
+    return res.first() is not None

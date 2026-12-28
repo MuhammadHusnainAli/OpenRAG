@@ -10,9 +10,11 @@ from __future__ import annotations
 
 from celery.signals import worker_process_init
 
+from app.config import get_settings
 from app.core.celery_app import celery_app
+from app.core.logging import configure_logging
 from app.rag.qdrant import ensure_collection
-from app.services import ingestion  # registers ingest_document + owns the worker loop
+from app.services import ingestion, maintenance  # noqa: F401 — registers the tasks
 
 __all__ = ["celery_app"]
 
@@ -20,4 +22,5 @@ __all__ = ["celery_app"]
 @worker_process_init.connect
 def _on_worker_start(**_kwargs) -> None:
     # run on the same persistent loop the ingestion tasks use
-    ingestion._run(ensure_collection())
+    configure_logging(production=get_settings().is_production)
+    ingestion.run_async(ensure_collection())

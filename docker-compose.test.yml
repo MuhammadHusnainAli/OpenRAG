@@ -1,0 +1,56 @@
+name: openrag-test
+
+# Self-contained test stack: throwaway Postgres / RabbitMQ / Qdrant with test
+# credentials, isolated from dev/prod data. Needs no `.env`.
+#
+#   docker compose -f docker-compose.test.yml up --build \
+#       --abort-on-container-exit --exit-code-from tests
+#   docker compose -f docker-compose.test.yml down -v
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: openrag
+      POSTGRES_PASSWORD: openrag
+      POSTGRES_DB: openrag_test
+    volumes:
+      - ./backend/db/db.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      # -h: only succeeds once the init scripts are done and TCP is open
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U openrag -d openrag_test"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4.3-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: openrag
+      RABBITMQ_DEFAULT_PASS: openrag
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  qdrant:
+    image: qdrant/qdrant:v1.18.2
+
+  tests:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.test
+    environment:
+      APP_ENV: development
+      SECRET_KEY: test-secret-key-not-for-production-0123456789abcdef
+      DATABASE_URL: postgresql+asyncpg://openrag:openrag@postgres:5432/openrag_test
+      RABBITMQ_URL: amqp://openrag:openrag@rabbitmq:5672//
+      QDRANT_URL: http://qdrant:6333
+      COOKIE_SECURE: "false"
+      REQUIRE_EMAIL_VERIFICATION: "false"
+      UPLOAD_DIR: /tmp/uploads
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      qdrant:   { condition: service_started }

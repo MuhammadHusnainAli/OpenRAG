@@ -2,11 +2,11 @@
 
 A sliding window in Redis is replaced by a fixed-window counter table. For each
 ``(bucket_key, window_start)`` we atomically upsert+increment and compare to the
-limit. Keying is per-IP at the middleware; auth endpoints additionally limit
-per-email inside the service layer via ``enforce_limit``.
+limit. Keying is per-IP; per-account brute force is handled separately by the
+login lockout (``data/repositories/login.py``).
 
-Client IP is read from ``X-Forwarded-For`` (set/overwritten by *our* proxy) so
-per-IP limits aren't trivially spoofed; configure the proxy to overwrite XFF.
+``X-Forwarded-For`` is only honoured when ``TRUSTED_PROXY_COUNT`` says how many of
+our own proxies append to it — otherwise anyone could mint a fresh IP per request.
 """
 
 from __future__ import annotations
@@ -15,9 +15,9 @@ import datetime as dt
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.config import get_settings
 from app.core.db import session_scope
@@ -35,12 +35,15 @@ def parse_rate(spec: str) -> tuple[int, int]:
 
 
 def client_ip(request: Request) -> str:
-    xff = request.headers.get("x-forwarded-for")
-    if xff:
-        return xff.split(",")[0].strip()
-    real = request.headers.get("x-real-ip")
-    if real:
-        return real.strip()
+    """The peer address, or the entry our outermost trusted proxy appended to
+    ``X-Forwarded-For``. Entries further left are client-supplied and ignored."""
+    hops = _settings.trusted_proxy_count
+    if hops > 0:
+        forwarded = [
+            p.strip() for p in request.headers.get("x-forwarded-for", "").split(",") if p.strip()
+        ]
+        if forwarded:
+            return forwarded[-min(hops, len(forwarded))]
     return request.client.host if request.client else "unknown"
 
 
@@ -49,9 +52,9 @@ async def enforce_limit(
 ) -> tuple[bool, int]:
     """Increment the counter for ``bucket_key``. Returns (allowed, retry_after_s)."""
     limit, window = parse_rate(spec)
-    now = dt.datetime.now(dt.timezone.utc)
+    now = dt.datetime.now(dt.UTC)
     window_start = dt.datetime.fromtimestamp(
-        (int(now.timestamp()) // window) * window, tz=dt.timezone.utc
+        (int(now.timestamp()) // window) * window, tz=dt.UTC
     )
     row = await db.execute(
         text(
@@ -70,33 +73,57 @@ async def enforce_limit(
     return True, 0
 
 
-class RateLimitMiddleware(BaseHTTPMiddleware):
-    """Per-IP limits on auth, chat, and upload routes."""
+_CREDENTIAL_PATHS = (
+    "/api/auth/login",
+    "/api/auth/register",
+    "/api/auth/password-reset",
+    "/api/auth/verify/resend",
+    "/api/me/password",
+)
 
-    def _spec_for(self, method: str, path: str) -> tuple[str, str] | None:
-        if path.startswith("/api/auth/"):
-            return "auth", _settings.rate_limit_auth
-        if path.endswith("/chat") and method == "POST":
-            return "chat", _settings.rate_limit_chat
-        if path.endswith("/documents") and method == "POST":
-            return "upload", _settings.rate_limit_upload
+
+def spec_for(method: str, path: str) -> tuple[str, str] | None:
+    """(bucket, rate) for a request, or None when it is not limited."""
+    path = path.rstrip("/")
+    if path.startswith(_CREDENTIAL_PATHS):
+        return "auth", _settings.rate_limit_auth
+    if path.startswith("/api/auth/"):
+        return "session", _settings.rate_limit_session
+    if method != "POST":
         return None
+    if path.endswith("/chat"):
+        return "chat", _settings.rate_limit_chat
+    if path.endswith("/search"):
+        return "search", _settings.rate_limit_search
+    if path.endswith(("/documents", "/knowledge", "/reindex")):
+        return "upload", _settings.rate_limit_upload
+    return None
 
-    async def dispatch(self, request: Request, call_next):
-        match = self._spec_for(request.method, request.url.path)
+
+class RateLimitMiddleware:
+    """Per-IP limits on auth, chat, search and upload routes (pure ASGI)."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        match = spec_for(scope["method"], scope["path"]) if scope["type"] == "http" else None
         if match is None:
-            return await call_next(request)
+            await self.app(scope, receive, send)
+            return
 
         bucket, spec = match
-        key = f"{bucket}:ip:{client_ip(request)}"
+        key = f"{bucket}:ip:{client_ip(Request(scope))}"[:255]
         async with session_scope() as db:
             allowed, retry_after = await enforce_limit(db, key, spec)
             await db.commit()
 
         if not allowed:
-            return JSONResponse(
+            response = JSONResponse(
                 {"detail": "Rate limit exceeded. Try again later.", "code": "rate_limited"},
                 status_code=429,
                 headers={"Retry-After": str(retry_after)},
             )
-        return await call_next(request)
+            await response(scope, receive, send)
+            return
+        await self.app(scope, receive, send)

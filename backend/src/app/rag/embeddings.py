@@ -29,7 +29,9 @@ def _sparse_embedder():
 
 async def embed_dense(texts: list[str]) -> list[list[float]]:
     cfg = _embedding_cfg()
-    resp = await litellm.aembedding(model=cfg.model, input=texts, **cfg.litellm_kwargs())
+    resp = await litellm.aembedding(
+        model=cfg.model, input=texts, timeout=60, num_retries=2, **cfg.litellm_kwargs()
+    )
     return [item["embedding"] for item in resp["data"]]
 
 

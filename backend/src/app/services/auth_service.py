@@ -13,15 +13,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.core import cache
 from app.core.disposable_email import EmailRejected, normalize_email, validate_registration_email
-from app.core.email import send_password_reset_email, send_verification_email
+from app.core.email import (
+    send_in_background,
+    send_password_reset_email,
+    send_verification_email,
+)
 from app.core.security import (
     create_access_token,
     decode_access_token,
     generate_opaque_token,
-    hash_password,
+    hash_password_async,
     needs_rehash,
     sha256_hex,
-    verify_password,
+    verify_password_async,
 )
 from app.data.models import User
 from app.data.repositories import login as login_repo
@@ -41,7 +45,7 @@ RESET_TTL = dt.timedelta(hours=1)
 
 
 def _now() -> dt.datetime:
-    return dt.datetime.now(dt.timezone.utc)
+    return dt.datetime.now(dt.UTC)
 
 
 def _check_password_policy(password: str) -> None:
@@ -85,6 +89,7 @@ async def register(
     except EmailRejected as exc:
         raise EmailPolicyError(str(exc)) from exc
 
+    password_hash = await hash_password_async(password)  # before the lookup: equal timing
     existing = await user_repo.get_by_email(db, normalized)
     if existing is not None:
         return  # do not reveal that the address is taken
@@ -92,19 +97,28 @@ async def register(
     user = await user_repo.create(
         db,
         email=normalized,
-        password_hash=hash_password(password),
+        password_hash=password_hash,
         display_name=display_name,
         email_verified=not _settings.require_email_verification,
     )
-    await _send_verification(db, user)
+    if not user.email_verified:
+        await send_verification(db, user)
 
 
-async def _send_verification(db: AsyncSession, user: User) -> None:
+async def send_verification(db: AsyncSession, user: User) -> None:
     raw = generate_opaque_token(32)
     await token_repo.create_email_verification(
         db, user_id=user.id, token_hash=sha256_hex(raw), expires_at=_now() + VERIFICATION_TTL
     )
-    await send_verification_email(user.email, raw)
+    await db.commit()  # the link must work by the time the mail arrives
+    send_in_background(send_verification_email(user.email, raw))
+
+
+async def resend_verification(db: AsyncSession, email: str) -> None:
+    """Always succeeds from the caller's view (no account enumeration)."""
+    user = await user_repo.get_by_email(db, normalize_email(email))
+    if user is not None and user.is_active and not user.email_verified:
+        await send_verification(db, user)
 
 
 async def verify_email(db: AsyncSession, raw_token: str) -> None:
@@ -127,8 +141,9 @@ async def login(db: AsyncSession, *, email: str, password: str) -> tuple[str, st
 
     user = await user_repo.get_by_email(db, normalized)
     # Same generic failure whether the user exists or the password is wrong.
-    if user is None or not user.password_hash or not verify_password(password, user.password_hash):
+    if not await verify_password_async(password, user.password_hash if user else None):
         await login_repo.record_failure(db, normalized)
+        await db.commit()  # the raise below rolls back, which would undo the lockout
         raise InvalidCredentials("Incorrect email or password.")
 
     if not user.is_active:
@@ -136,7 +151,7 @@ async def login(db: AsyncSession, *, email: str, password: str) -> tuple[str, st
 
     await login_repo.reset(db, normalized)
     if needs_rehash(user.password_hash):
-        await user_repo.set_password(db, user, hash_password(password))
+        await user_repo.set_password(db, user, await hash_password_async(password))
     await user_repo.touch_last_login(db, user)
 
     return await issue_tokens(db, user)
@@ -153,6 +168,7 @@ async def refresh(db: AsyncSession, raw_refresh: str | None) -> tuple[str, str]:
     # Reuse of an already-rotated or revoked token => compromise; nuke the family.
     if rt.revoked or rt.used_at is not None:
         await token_repo.revoke_refresh_family(db, rt.family_id)
+        await db.commit()  # must survive the rollback the raise triggers
         raise TokenError("Refresh token reuse detected. Please log in again.")
 
     if rt.expires_at < _now():
@@ -175,7 +191,7 @@ async def logout(db: AsyncSession, *, access_token: str | None, raw_refresh: str
                 db,
                 payload["jti"],
                 payload["sub"],
-                dt.datetime.fromtimestamp(payload["exp"], tz=dt.timezone.utc),
+                dt.datetime.fromtimestamp(payload["exp"], tz=dt.UTC),
             )
         except Exception:
             pass
@@ -196,7 +212,25 @@ async def request_password_reset(db: AsyncSession, email: str) -> None:
     await token_repo.create_password_reset(
         db, user_id=user.id, token_hash=sha256_hex(raw), expires_at=_now() + RESET_TTL
     )
-    await send_password_reset_email(user.email, raw)
+    await db.commit()
+    send_in_background(send_password_reset_email(user.email, raw))
+
+
+async def change_password(
+    db: AsyncSession, user: User, *, current_password: str, new_password: str
+) -> tuple[str, str]:
+    """Verify, change, sign out every other session; returns fresh tokens."""
+    _check_password_policy(new_password)
+    if user.password_hash is None:
+        raise EmailPolicyError(
+            "This account has no password. Use the password-reset flow to set one.",
+            code="no_password",
+        )
+    if not await verify_password_async(current_password, user.password_hash):
+        raise EmailPolicyError("Current password is incorrect.", code="wrong_password")
+    await user_repo.set_password(db, user, await hash_password_async(new_password))
+    await token_repo.revoke_all_refresh(db, user.id)
+    return await issue_tokens(db, user)
 
 
 async def confirm_password_reset(db: AsyncSession, raw_token: str, new_password: str) -> None:
@@ -209,17 +243,7 @@ async def confirm_password_reset(db: AsyncSession, raw_token: str, new_password:
         raise TokenError("Invalid or expired reset link.")
 
     await token_repo.use_password_reset(db, tok)
-    await user_repo.set_password(db, user, hash_password(new_password))
+    await user_repo.set_password(db, user, await hash_password_async(new_password))
+    await login_repo.reset(db, user.email)
     # invalidate every active session for this user
-    await _revoke_all_user_refresh(db, user.id)
-
-
-async def _revoke_all_user_refresh(db: AsyncSession, user_id: uuid.UUID) -> None:
-    from sqlalchemy import update
-
-    from app.data.models import RefreshToken
-
-    await db.execute(
-        update(RefreshToken).where(RefreshToken.user_id == user_id).values(revoked=True)
-    )
-    await db.flush()
+    await token_repo.revoke_all_refresh(db, user.id)

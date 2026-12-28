@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 
+from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config import get_settings
@@ -28,7 +29,7 @@ SessionLocal = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSe
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    """FastAPI dependency: a transactional session per request."""
+    """FastAPI dependency: a transactional session per request. Inject it via ``DB``."""
     async with SessionLocal() as session:
         try:
             yield session
@@ -36,6 +37,12 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
         except Exception:
             await session.rollback()
             raise
+
+
+# Function scope => the commit happens BEFORE the response is sent. With the default
+# (request) scope a client could see a 201 for a row that isn't committed yet, or
+# whose commit then fails. Streams must therefore use their own ``session_scope()``.
+DB = Depends(get_db, scope="function")
 
 
 def session_scope() -> AsyncSession:

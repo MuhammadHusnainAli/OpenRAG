@@ -17,7 +17,9 @@ async def test_chat_streams_and_persists(make_user):
     doc_id = (await c.post(f"/api/sessions/{sid}/documents", files=upload_file())).json()["id"]
     await ingestion._ingest(doc_id)
 
-    r = await c.post(f"/api/sessions/{sid}/chat", json={"message": "What is the capital of France?"})
+    r = await c.post(
+        f"/api/sessions/{sid}/chat", json={"message": "What is the capital of France?"}
+    )
     assert r.status_code == 200
     assert "Test answer." in r.text
     assert '"done": true' in r.text

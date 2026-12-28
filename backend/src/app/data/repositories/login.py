@@ -16,7 +16,7 @@ async def is_locked(db: AsyncSession, email: str) -> dt.datetime | None:
         text("SELECT locked_until FROM login_attempts WHERE email = :e"), {"e": email}
     )
     locked_until = res.scalar()
-    if locked_until and locked_until > dt.datetime.now(dt.timezone.utc):
+    if locked_until and locked_until > dt.datetime.now(dt.UTC):
         return locked_until
     return None
 
@@ -32,7 +32,7 @@ async def record_failure(db: AsyncSession, email: str) -> None:
             "  last_attempt_at = now(), "
             "  locked_until = CASE "
             "    WHEN login_attempts.failed_count + 1 >= :thr "
-            "    THEN now() + (:mins || ' minutes')::interval "
+            "    THEN now() + make_interval(mins => :mins) "
             "    ELSE login_attempts.locked_until END"
         ),
         {"e": email, "thr": LOCK_THRESHOLD, "mins": LOCK_MINUTES},

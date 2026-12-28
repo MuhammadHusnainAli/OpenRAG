@@ -52,5 +52,5 @@ async def mark_verified(db: AsyncSession, user: User) -> None:
 
 
 async def touch_last_login(db: AsyncSession, user: User) -> None:
-    user.last_login_at = dt.datetime.now(dt.timezone.utc)
+    user.last_login_at = dt.datetime.now(dt.UTC)
     await db.flush()

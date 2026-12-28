@@ -52,7 +52,13 @@ async def test_versioning_creates_v2_and_updates_default(make_user):
     v1 = (await c.get(f"/api/agents/{aid}")).json()["default_version_id"]
 
     # editing again creates a fresh draft cloned from v1, then deploy → v2
-    await c.post(f"/api/agents/{aid}/draft")
+    draft = (await c.post(f"/api/agents/{aid}/draft")).json()
+    # cloned knowledge isn't indexed yet: going live must be refused, not go live empty
+    r = await c.post(f"/api/agents/{aid}/deploy", json={"mode": "live"})
+    assert r.status_code == 409
+    docs = (await c.get(f"/api/agents/{aid}/versions/{draft['id']}/knowledge")).json()
+    assert len(docs) == 1
+    await ingestion._ingest_agent(docs[0]["id"])
     await c.patch(f"/api/agents/{aid}/draft", json={"system_prompt": "v2 prompt"})
     r = await c.post(f"/api/agents/{aid}/deploy", json={"mode": "live"})
     assert r.json()["version_number"] == 2
@@ -76,7 +82,8 @@ async def test_public_sharing_with_key(make_user, client):
     assert meta["needs_key"] is True and meta["is_live"] is True
 
     # wrong / missing key rejected
-    assert (await client.post(f"/api/agents/public/{slug}/chat", json={"message": "hi"})).status_code == 401
+    r = await client.post(f"/api/agents/public/{slug}/chat", json={"message": "hi"})
+    assert r.status_code == 401
 
     # correct key streams an answer
     r = await client.post(

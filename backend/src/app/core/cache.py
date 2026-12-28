@@ -41,17 +41,6 @@ async def is_access_jti_revoked(db: AsyncSession, jti: str) -> bool:
     return row.first() is not None
 
 
-async def load_active_revocations(db: AsyncSession) -> list[tuple[str, float]]:
-    """All not-yet-expired revoked JTIs, to warm the in-memory cache on startup."""
-    rows = await db.execute(
-        text(
-            "SELECT jti, EXTRACT(EPOCH FROM expires_at) FROM revoked_access_tokens "
-            "WHERE expires_at > now()"
-        )
-    )
-    return [(r[0], float(r[1])) for r in rows.all()]
-
-
 #  per-user daily token budget
 async def get_daily_tokens(db: AsyncSession, user_id: str | uuid.UUID) -> int:
     row = await db.execute(

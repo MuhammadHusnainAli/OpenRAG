@@ -7,8 +7,10 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from pydantic import computed_field
+from pydantic import computed_field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_MIN_SECRET_LEN = 32  # RFC 7518 §3.2: HS256 keys must be >= 256 bits
 
 
 class Settings(BaseSettings):
@@ -17,7 +19,7 @@ class Settings(BaseSettings):
     #  core 
     app_env: str = "production"
     secret_key: str
-    frontend_origin: str = "http://localhost:5173"  # comma-separated, split below
+    frontend_origin: str = "http://localhost:3000"  # comma-separated, split below
 
     #  infrastructure
     database_url: str
@@ -40,7 +42,7 @@ class Settings(BaseSettings):
     microsoft_tenant: str = "common"
     github_client_id: str | None = None
     github_client_secret: str | None = None
-    oauth_redirect_base: str = "http://localhost:8000/api/auth"
+    oauth_redirect_base: str = "http://localhost:3000/api/auth"
 
     #  email policy 
     email_allowlist: str = ""  # comma-separated domains; empty => allow all
@@ -62,12 +64,47 @@ class Settings(BaseSettings):
     max_files_per_session: int = 50         # documents per chat
     max_session_total_mb: int = 1024        # total documents per chat (1 GB)
     max_tokens_per_user_day: int = 200_000
-    max_tool_iterations: int = 4
+    max_tool_iterations: int = 8
+    max_api_keys_per_user: int = 20
+    # Comma-separated LiteLLM model strings agents may select. Empty => any model of
+    # the same provider as the default chat model (its key is what gets sent).
+    agent_allowed_models: str = ""
+
+    #  chunking (tokens). Small enough to rank precisely; neighbours are added back later.
+    chunk_size_tokens: int = 450
+    chunk_overlap_tokens: int = 60
+
+    #  retrieval
+    # Cross-encoder applied to the hybrid shortlist; empty disables reranking.
+    rerank_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
+    rerank_candidates: int = 30
+    expand_top_hits: int = 4        # hits that also get their neighbouring passages
+    ocr_languages: str = "eng"      # Tesseract codes, e.g. "eng+deu"; empty disables OCR
     upload_dir: str = "/data/uploads"
 
-    rate_limit_auth: str = "5/minute"
+    # Reverse proxies in front of the API that append to X-Forwarded-For.
+    # 0 => ignore the header (it is client-controlled when nothing sets it).
+    trusted_proxy_count: int = 0
+
+    rate_limit_auth: str = "5/minute"       # credential endpoints (login, register, reset)
+    rate_limit_session: str = "60/minute"   # the rest of /api/auth (refresh, logout, oauth)
+    rate_limit_search: str = "60/minute"
     rate_limit_chat: str = "20/minute"
     rate_limit_upload: str = "30/hour"
+
+    @field_validator("qdrant_api_key", "cookie_domain", "smtp_host", "smtp_user", mode="before")
+    @classmethod
+    def _blank_is_none(cls, value):
+        """docker-compose passes unset variables through as empty strings."""
+        return value or None
+
+    @model_validator(mode="after")
+    def _check(self):
+        if self.is_production and len(self.secret_key) < _MIN_SECRET_LEN:
+            raise ValueError(f"SECRET_KEY must be at least {_MIN_SECRET_LEN} characters")
+        if not 0 <= self.chunk_overlap_tokens < self.chunk_size_tokens:
+            raise ValueError("CHUNK_OVERLAP_TOKENS must be smaller than CHUNK_SIZE_TOKENS")
+        return self
 
     #  derived 
     @computed_field
@@ -82,6 +119,10 @@ class Settings(BaseSettings):
     @property
     def allowlist_domains(self) -> set[str]:
         return {d.strip().lower() for d in self.email_allowlist.split(",") if d.strip()}
+
+    @property
+    def allowed_agent_models(self) -> set[str]:
+        return {m.strip() for m in self.agent_allowed_models.split(",") if m.strip()}
 
     @property
     def max_upload_bytes(self) -> int:

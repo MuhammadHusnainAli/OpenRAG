@@ -7,7 +7,7 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.data.models import Document, DocStatus
+from app.data.models import DocStatus, Document
 
 
 async def create(

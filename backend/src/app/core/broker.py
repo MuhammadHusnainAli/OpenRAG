@@ -17,6 +17,7 @@ import aio_pika
 
 from app.config import get_settings
 from app.core import token_cache
+from app.core.db import session_scope
 from app.core.logging import get_logger
 
 _settings = get_settings()
@@ -34,6 +35,8 @@ async def connect() -> None:
     global _connection, _exchange, connected
     try:
         _connection = await aio_pika.connect_robust(_settings.rabbitmq_url)
+        _connection.close_callbacks.add(_on_disconnect)
+        _connection.reconnect_callbacks.add(_on_reconnect)
         channel = await _connection.channel()
         _exchange = await channel.declare_exchange(
             EXCHANGE, aio_pika.ExchangeType.FANOUT, durable=True
@@ -46,6 +49,26 @@ async def connect() -> None:
     except Exception as exc:  # noqa: BLE001 — degrade to PG fallback
         connected = False
         log.error("broker.connect_failed", error=str(exc))
+
+
+def _on_disconnect(*_args) -> None:
+    """Revocations may be missed while down, so make ``current_user`` ask Postgres."""
+    global connected
+    if connected:
+        log.warning("broker.disconnected")
+    connected = False
+
+
+async def _on_reconnect(*_args) -> None:
+    """Replay revocations missed during the outage before trusting the cache again."""
+    global connected
+    try:
+        async with session_scope() as db:
+            token_cache.bulk_load(await token_cache.load_active(db))
+        connected = True
+        log.info("broker.reconnected")
+    except Exception as exc:  # noqa: BLE001 — stay on the PG fallback
+        log.error("broker.resync_failed", error=str(exc))
 
 
 async def _on_message(message: aio_pika.abc.AbstractIncomingMessage) -> None:

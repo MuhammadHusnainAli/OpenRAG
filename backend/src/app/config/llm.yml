@@ -20,7 +20,7 @@ llm:
   api_version: ${LLM_API_VERSION:-}      # Azure only, e.g. 2024-08-01-preview
   deployment_name: ${LLM_DEPLOYMENT:-}   # Azure deployment (informational; encode in `model` as azure/<dep>)
   temperature: 0
-  max_tokens: 1024
+  max_tokens: ${LLM_MAX_TOKENS:-2048}
 
 embedding:
   model: ${EMBEDDING_MODEL:-openai/text-embedding-3-large}

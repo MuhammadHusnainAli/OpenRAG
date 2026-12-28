@@ -23,7 +23,9 @@ from app.config import get_settings
 from app.core.disposable_email import normalize_email
 from app.data.models import AuthProvider, User
 from app.data.repositories import oauth as oauth_repo
+from app.data.repositories import tokens as token_repo
 from app.data.repositories import users as user_repo
+from app.services import auth_service
 from app.services.errors import ServiceError
 
 _settings = get_settings()
@@ -167,6 +169,16 @@ async def _exchange_google(code: str) -> Identity:
     )
 
 
+def _microsoft_email_verified(claims: dict) -> bool:
+    """With a multi-tenant app any tenant admin can put any address in the email
+    claim, so trusting it would allow account takeover ("nOAuth"). Accept it from the
+    single tenant we're configured for, or when Entra asserts domain ownership."""
+    tenant = (_settings.microsoft_tenant or "common").lower()
+    if tenant not in ("common", "organizations", "consumers"):
+        return True
+    return str(claims.get("xms_edov", "")).lower() in ("1", "true")
+
+
 async def _exchange_microsoft(code: str) -> Identity:
     def _acquire():
         return _msal_app().acquire_token_by_authorization_code(
@@ -185,7 +197,7 @@ async def _exchange_microsoft(code: str) -> Identity:
     return Identity(
         provider_account_id=claims.get("oid") or claims["sub"],
         email=email,
-        email_verified=True,  # Microsoft Entra verifies tenant accounts
+        email_verified=_microsoft_email_verified(claims),
         display_name=claims.get("name"),
         avatar_url=None,
     )
@@ -205,9 +217,14 @@ async def _exchange_github(code: str) -> Identity:
         )
         access_token = token_resp.json().get("access_token")
         if not access_token:
-            raise ServiceError("GitHub token exchange failed.", status_code=400, code="oauth_exchange")
+            raise ServiceError(
+                "GitHub token exchange failed.", status_code=400, code="oauth_exchange"
+            )
 
-        headers = {"Authorization": f"Bearer {access_token}", "Accept": "application/vnd.github+json"}
+        headers = {
+            "Authorization": f"Bearer {access_token}",
+            "Accept": "application/vnd.github+json",
+        }
         profile = (await client.get(f"{GITHUB_API}/user", headers=headers)).json()
         emails = (await client.get(f"{GITHUB_API}/user/emails", headers=headers)).json()
 
@@ -243,6 +260,12 @@ async def login_or_create(db: AsyncSession, provider: AuthProvider, identity: Id
                 status_code=409,
                 code="link_requires_verified_email",
             )
+        if not existing.email_verified:
+            # Whoever registered this address never proved they own it; the provider
+            # just did. Drop the unproven password so it can't be used as a back door.
+            existing.password_hash = None
+            await user_repo.mark_verified(db, existing)
+            await token_repo.revoke_all_refresh(db, existing.id)
         await oauth_repo.link(
             db,
             user_id=existing.id,
@@ -267,4 +290,6 @@ async def login_or_create(db: AsyncSession, provider: AuthProvider, identity: Id
         provider_account_id=identity.provider_account_id,
         email=normalized,
     )
+    if not user.email_verified and _settings.require_email_verification:
+        await auth_service.send_verification(db, user)
     return user
