@@ -115,9 +115,9 @@ textarea.input { padding: var(--s2) var(--s3); line-height: 1.55; resize: vertic
 .empty p { color: var(--text-muted); }
 .empty .actions, .empty > .btn { margin-top: var(--s2); justify-content: center; }
 .toasts { position: fixed; right: var(--s4); bottom: var(--s4); z-index: var(--z-toast); display: grid; gap: var(--s2); width: min(24rem, calc(100vw - 2rem)); }
-.toast { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s2) var(--s2) var(--s2) var(--s4); background: var(--rail); color: var(--rail-text); border-radius: var(--r); box-shadow: var(--shadow); animation: rise var(--slow) var(--ease); overflow-wrap: anywhere; }
+.toast { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s2) var(--s2) var(--s2) var(--s4); background: var(--text); color: var(--bg); border-radius: var(--r); box-shadow: var(--shadow); animation: rise var(--slow) var(--ease); overflow-wrap: anywhere; }
 .toast .icon-btn { color: inherit; }
-.toast .icon-btn:hover { background: var(--rail-hover); }
+.toast .icon-btn:hover { background: rgb(128 128 128 / 0.25); }
 .toast-bad { background: var(--danger); color: #fff; }
 .toast-bad .icon-btn:hover { background: rgb(0 0 0 / 0.15); }
 
