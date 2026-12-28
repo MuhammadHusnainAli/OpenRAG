@@ -40,7 +40,7 @@ x-backend-env: &backend-env
   USAGE_LIMIT_5H: ${USAGE_LIMIT_5H:-1M}
   USAGE_LIMIT_24H: ${USAGE_LIMIT_24H:-10M}
   USAGE_LIMIT_7D: ${USAGE_LIMIT_7D:-100M}
-  TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-1}   # the bundled nginx
+  TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-1}   # the gateway
   RATE_LIMIT_AUTH: ${RATE_LIMIT_AUTH:-5/minute}
   RATE_LIMIT_SESSION: ${RATE_LIMIT_SESSION:-60/minute}
   RATE_LIMIT_CHAT: ${RATE_LIMIT_CHAT:-20/minute}
@@ -69,6 +69,17 @@ x-backend-env: &backend-env
   REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-true}
   DISPOSABLE_BLOCK: ${DISPOSABLE_BLOCK:-true}
   EMAIL_ALLOWLIST: ${EMAIL_ALLOWLIST:-}
+
+x-kong: &kong
+  image: kong:3.9.5             # the last open-source line
+  networks: [gateway, gateway-db]
+x-kong-env: &kong-env
+  KONG_DATABASE: postgres
+  KONG_PG_HOST: postgres
+  KONG_PG_DATABASE: kong        # its own database and login on the shared server
+  KONG_PG_USER: kong
+  KONG_PG_PASSWORD: ${KONG_DB_PASSWORD:?set KONG_DB_PASSWORD in .env}
+  KONG_ANONYMOUS_REPORTS: "off"
 
 services:
   # postgres-export and postgres-import carry data over from PostgreSQL 18, once.
@@ -107,7 +118,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
-    networks: [data]
+    networks: [data, gateway-db]
 
   postgres-import:
     image: postgres:19-alpine
@@ -132,6 +143,7 @@ services:
     environment:
       OWNER_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+      KONG_DB_PASSWORD: ${KONG_DB_PASSWORD:?set KONG_DB_PASSWORD in .env}
     depends_on:
       postgres:        { condition: service_healthy }
       postgres-import: { condition: service_completed_successfully }
@@ -179,7 +191,7 @@ services:
     volumes:
       - uploads:/data/uploads
     ports:
-      - "127.0.0.1:${API_PORT:-5001}:8000"   # local access (docs, scripts); users go through `frontend`
+      - "127.0.0.1:${API_PORT:-5001}:8000"   # local access (docs, scripts); users go through `kong`
     depends_on:
       postgres:   { condition: service_healthy }
       migrate:    { condition: service_completed_successfully }
@@ -192,7 +204,7 @@ services:
       retries: 5
       start_period: 40s
     restart: unless-stopped
-    networks: [data, edge]
+    networks: [data, edge, gateway]
 
   worker:
     image: openrag-backend
@@ -242,24 +254,18 @@ services:
     restart: unless-stopped
     networks: [data]
 
-  # The only service reachable from outside: serves the UI, proxies /api and /mcp.
+  # Serves the UI's files. People reach it through `kong`.
   frontend:
     build:
       context: ./microservices
       dockerfile: frontend/Dockerfile
-    environment:
-      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
-    ports:
-      - "${WEB_PORT:-5000}:8080"
-    depends_on:
-      backend:    { condition: service_healthy }
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
       interval: 10s
       timeout: 3s
       retries: 5
     restart: unless-stopped
-    networks: [edge]
+    networks: [gateway]
 
   # The admin portal and its API: apart from the app, so they can be restricted or stopped
   # on their own. Both ports only answer on this machine.
@@ -284,7 +290,7 @@ services:
       retries: 5
       start_period: 40s
     restart: unless-stopped
-    networks: [data, edge]
+    networks: [data, edge, gateway]
 
   admin-frontend:
     build:
@@ -300,7 +306,74 @@ services:
       timeout: 3s
       retries: 5
     restart: unless-stopped
-    networks: [edge]
+    networks: [edge, gateway]
+
+  # The gateway: the only service reachable from outside. Routes and limits are in
+  # infra/kong/kong.yml.
+  kong-migrations:
+    <<: *kong
+    environment: *kong-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }    # creates the database
+    command: ["sh", "-c", "kong migrations bootstrap && kong migrations up && kong migrations finish"]
+    restart: "no"
+
+  kong:
+    <<: *kong
+    environment:
+      <<: *kong-env
+      KONG_PROXY_LISTEN: 0.0.0.0:8000 reuseport backlog=16384
+      KONG_STATUS_LISTEN: 0.0.0.0:8100
+      # No password protects these two. Keep the ports on this machine; inside, only the
+      # services on the `gateway` network reach them, not the workers that read documents.
+      KONG_ADMIN_LISTEN: 0.0.0.0:8001
+      KONG_ADMIN_GUI_LISTEN: 0.0.0.0:8002
+      KONG_ADMIN_GUI_URL: http://localhost:${KONG_MANAGER_PORT:-5009}
+      KONG_ADMIN_GUI_API_URL: http://localhost:${KONG_ADMIN_PORT:-5008}
+      # reset and verification links carry a token in the query string: log paths only
+      KONG_NGINX_HTTP_LOG_FORMAT: "paths '$$remote_addr [$$time_local] \"$$request_method $$uri\" $$status $$body_bytes_sent $$request_time $$http_x_request_id'"
+      KONG_PROXY_ACCESS_LOG: /dev/stdout paths
+      KONG_PROXY_ERROR_LOG: /dev/stderr
+      KONG_ADMIN_ACCESS_LOG: "off"
+      KONG_ADMIN_ERROR_LOG: /dev/stderr
+      KONG_HEADERS: "off"
+      KONG_TRUSTED_IPS: ${GATEWAY_TRUSTED_IPS:-}
+      KONG_REAL_IP_HEADER: X-Forwarded-For
+      KONG_REAL_IP_RECURSIVE: "on"
+      KONG_DNS_VALID_TTL: 5           # so a replaced container is found at once
+      KONG_DNS_ORDER: LAST,A          # Docker's DNS takes seconds to answer SRV lookups
+      KONG_NGINX_WORKER_PROCESSES: ${GATEWAY_WORKERS:-2}
+    ports:
+      - "${WEB_PORT:-5000}:8000"
+      - "127.0.0.1:${KONG_ADMIN_PORT:-5008}:8001"
+      - "127.0.0.1:${KONG_MANAGER_PORT:-5009}:8002"
+    depends_on:
+      kong-migrations: { condition: service_completed_successfully }
+      backend:         { condition: service_healthy }
+      frontend:        { condition: service_healthy }
+      admin-frontend:  { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "kong", "health"]
+      interval: 5s
+      timeout: 10s
+      retries: 10
+    restart: unless-stopped
+
+  kong-config:
+    image: kong/deck:v1.72.0
+    environment:
+      DECK_KONG_ADDR: http://kong:8001
+      DECK_ANALYTICS: "off"
+      DECK_RATE_LIMIT: ${GATEWAY_RATE_LIMIT:-2400}
+      DECK_MAX_BODY_MB: ${GATEWAY_MAX_BODY_MB:-60}
+      DECK_ADMIN_ALLOWED_IPS: ${ADMIN_ALLOWED_IPS:-0.0.0.0/0, "::/0"}
+    volumes:
+      - ./infra/kong/kong.yml:/kong.yml:ro
+    command: ["gateway", "sync", "/kong.yml", "--yes"]
+    depends_on:
+      kong: { condition: service_healthy }
+    restart: "no"
+    networks: [gateway]
 
 volumes:
   pgdata:          # PostgreSQL 18, from before the upgrade. Only ever read
@@ -311,4 +384,6 @@ volumes:
 
 networks:
   data:        # app <-> data stores (internal)
-  edge:        # frontend (nginx) <-> app, and outbound calls to model providers
+  edge:        # outbound calls to model providers
+  gateway:     # Kong <-> the services behind it
+  gateway-db:  # Kong <-> its database

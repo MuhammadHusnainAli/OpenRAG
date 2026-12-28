@@ -1,0 +1,79 @@
+# The gateway's routes and limits. `kong-config` writes them to Kong's database on every
+# start and removes whatever isn't listed here, so change this file, not Kong Manager.
+# DECK_* values come from docker-compose.yml.
+_format_version: "3.0"
+
+services:
+  # the API, for browsers, API keys, MCP clients and OpenAI-compatible clients
+  - name: backend
+    url: http://backend:8000
+    connect_timeout: 5000
+    read_timeout: 300000        # a long answer
+    write_timeout: 300000       # a large upload
+    retries: 1                  # only when no connection was made
+    routes:
+      - name: api
+        paths: ["/api", "/v1/", "~/mcp$"]
+        protocols: [http, https]
+        strip_path: false
+        preserve_host: true
+        request_buffering: false
+        response_buffering: false   # answers are streamed word by word
+    plugins:
+      - name: rate-limiting
+        config:
+          minute: ${{ env "DECK_RATE_LIMIT" }}
+          limit_by: ip
+          policy: local
+          fault_tolerant: true
+          hide_client_headers: true   # the API sends its own, narrower limits
+      - name: request-size-limiting
+        config:
+          allowed_payload_size: ${{ env "DECK_MAX_BODY_MB" }}
+          size_unit: megabytes
+
+  - name: admin-backend
+    url: http://admin-backend:8000
+    connect_timeout: 5000
+    routes:
+      - name: admin-api
+        paths: ["/api/admin/"]
+        protocols: [http, https]
+        strip_path: false
+        preserve_host: true
+    plugins:
+      - name: ip-restriction
+        config: { allow: [${{ env "DECK_ADMIN_ALLOWED_IPS" }}], status: 403, message: Not allowed from this address. }
+      - name: rate-limiting
+        config: { minute: 300, limit_by: ip, policy: local, fault_tolerant: true, hide_client_headers: true }
+      - name: request-size-limiting
+        config: { allowed_payload_size: 1, size_unit: megabytes }
+
+  - name: admin-frontend
+    url: http://admin-frontend:8080
+    routes:
+      - name: admin
+        paths: ["~/admin$", "~/admin/"]
+        protocols: [http, https]
+        strip_path: false
+        preserve_host: true
+    plugins:
+      - name: ip-restriction
+        config: { allow: [${{ env "DECK_ADMIN_ALLOWED_IPS" }}], status: 403, message: Not allowed from this address. }
+
+  - name: frontend
+    url: http://frontend:8080
+    routes:
+      - name: app
+        paths: ["/"]
+        protocols: [http, https]
+        strip_path: false
+        preserve_host: true
+
+plugins:
+  # one id per request through the gateway, the API's log and the response
+  - name: correlation-id
+    config: { header_name: X-Request-ID, generator: uuid, echo_downstream: true }
+  # scraped inside the network at http://kong:8100/metrics
+  - name: prometheus
+    config: { status_code_metrics: true, latency_metrics: true, bandwidth_metrics: true, upstream_health_metrics: true }

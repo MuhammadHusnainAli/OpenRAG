@@ -68,8 +68,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Start it the way users do
         run: APP_ENV=production ./start.sh
-      - run: curl --fail --silent --show-error http://localhost:5000/api/health/ready
-      - run: curl --fail --silent --show-error http://localhost:5000/agents
+      - run: bash infra/smoke.sh
+      - name: A second start changes nothing
+        run: APP_ENV=production ./start.sh && docker compose run --rm migrate
       - name: Logs on failure
         if: failure()
         run: docker compose logs --tail 200

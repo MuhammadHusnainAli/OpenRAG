@@ -4,16 +4,19 @@
 #   .\start.ps1 stop       stop everything (data is kept)
 #   .\start.ps1 status     show the services
 #   .\start.ps1 logs [service]
+#   .\start.ps1 backup [folder]    save the database and the uploaded files
+#   .\start.ps1 restore <folder>   replace the current data with a backup
 #
 # If Windows blocks the script: powershell -ExecutionPolicy Bypass -File .\start.ps1
 param(
-    [ValidateSet('start', 'stop', 'status', 'logs')][string]$Command = 'start',
-    [string]$Service
+    [ValidateSet('start', 'stop', 'status', 'logs', 'backup', 'restore')][string]$Command = 'start',
+    [Alias('Folder')][string]$Service
 )
 # not 'Stop': Windows PowerShell 5.1 would turn docker's progress output into errors
 $ErrorActionPreference = 'Continue'
 Set-Location -LiteralPath $PSScriptRoot
 $EnvFile = Join-Path $PSScriptRoot '.env'
+$Project = if ($env:COMPOSE_PROJECT_NAME) { $env:COMPOSE_PROJECT_NAME } else { 'openrag' }
 
 function Fail([string]$Message) { Write-Host "Error: $Message" -ForegroundColor Red; exit 1 }
 
@@ -55,15 +58,14 @@ function Assert-Docker {
 function Initialize-Settings {
     if (-not (Test-Path -LiteralPath $EnvFile)) {
         # databases remember the password they were created with
-        docker volume inspect openrag_pgdata *> $null
-        if ($LASTEXITCODE -eq 0) {
-            Fail ".env is missing, but there is data from an earlier installation. Restore that .env, or delete the old data for good with: docker volume rm openrag_pgdata openrag_rabbitmqdata openrag_qdrantdata openrag_uploads"
+        if (docker volume ls -q --filter "name=^${Project}_pgdata") {
+            Fail ".env is missing, but there is data from an earlier installation. Restore that .env. To start over instead, delete the old data for good with: docker compose --env-file .env.example down -v"
         }
         Save-Lines (Get-Content -LiteralPath (Join-Path $PSScriptRoot '.env.example') -Encoding UTF8)
         Write-Host 'Created .env.'
     }
     # only ever fills in blanks
-    $secrets = [ordered]@{ SECRET_KEY = 32; POSTGRES_PASSWORD = 24; RABBITMQ_PASSWORD = 24; QDRANT_API_KEY = 24; APP_DB_PASSWORD = 24 }
+    $secrets = [ordered]@{ SECRET_KEY = 32; POSTGRES_PASSWORD = 24; RABBITMQ_PASSWORD = 24; QDRANT_API_KEY = 24; APP_DB_PASSWORD = 24; KONG_DB_PASSWORD = 24 }
     foreach ($key in $secrets.Keys) {
         if (-not (Get-Setting $key)) { Set-Setting $key (New-Hex $secrets[$key]); Write-Host "Generated $key." }
     }
@@ -83,10 +85,46 @@ function Initialize-Settings {
     }
 }
 
+function Test-Port([int]$Port) {
+    $client = New-Object Net.Sockets.TcpClient
+    try { $client.ConnectAsync('127.0.0.1', $Port).Wait(300) -and $client.Connected } catch { $false } finally { $client.Dispose() }
+}
+
+# Name what holds a port we need, before anything of ours is stopped or changed.
+function Assert-Ports {
+    # `...`: Windows PowerShell drops double quotes inside arguments
+    $running = @(docker ps --format '{{.Label `com.docker.compose.project`}}|{{.Names}}|{{.Ports}}')
+    $ports = [ordered]@{ WEB_PORT = 5000; API_PORT = 5001; POSTGRES_PORT = 5002; QDRANT_PORT = 5003; RABBITMQ_PORT = 5004
+        RABBITMQ_UI_PORT = 5005; ADMIN_PORT = 5006; ADMIN_API_PORT = 5007; KONG_ADMIN_PORT = 5008; KONG_MANAGER_PORT = 5009 }
+    $taken = @(foreach ($key in $ports.Keys) {
+        $port = Get-Setting $key
+        if (-not $port) { $port = $ports[$key] }
+        $holders = @($running | Where-Object { $_.Contains(":$port->") })
+        if ($holders | Where-Object { $_.StartsWith("$Project|") }) { continue }
+        if ($holders) { "       $port ($key) is used by $($holders[0].Split('|')[1])" }
+        elseif (Test-Port $port) { "       $port ($key) is used by another program" }
+    })
+    if ($taken) { Fail ("These ports are taken:`n" + ($taken -join "`n") + "`n       Stop what uses them, or set other ports in .env.") }
+}
+
+# PostgreSQL 19 takes the data over from 18 on the first start, which needs 18 stopped.
+function Stop-OldPostgres {
+    $id = docker compose ps -q postgres
+    if ($id -and (docker inspect -f '{{.Config.Image}}' $id) -like 'postgres:18*') {
+        Write-Host 'Stopping the old version. Its data moves to PostgreSQL 19 now; the old copy is kept.'
+        docker compose stop
+    }
+}
+
 function Start-Stack {
     Initialize-Settings
+    Assert-Ports
     Write-Host 'Building and starting. The first time takes several minutes.'
-    docker compose up -d --build --wait --wait-timeout 300 frontend worker bulk-worker beat admin-frontend
+    docker compose build
+    if ($LASTEXITCODE -ne 0) { Fail 'The images could not be built.' }
+    Stop-OldPostgres
+    docker compose up -d --wait --wait-timeout 600 kong worker bulk-worker beat
+    if ($LASTEXITCODE -eq 0) { docker compose run --rm kong-config }
     if ($LASTEXITCODE -ne 0) {
         docker compose ps -a
         Fail 'Something did not start. Look at: .\start.ps1 logs'
@@ -97,7 +135,50 @@ function Start-Stack {
     if (-not $url) { $url = "http://localhost:$port" }
     Write-Host ''
     Write-Host "OpenRAG is running at $url" -ForegroundColor Green
+    $port = Get-Setting 'ADMIN_PORT'
+    if (-not $port) { $port = '5006' }
+    Write-Host "Administration:       http://localhost:$port/admin/ on this machine, or /admin/ at the address above"
     Write-Host 'Stop it with .\start.ps1 stop'
+}
+
+# Both need a POSIX shell for the steps inside the container; single quotes keep $ for it.
+function Save-Backup([string]$Folder) {
+    if (-not $Folder) { $Folder = "backups/$(Get-Date -Format yyyyMMdd-HHmmss)" }
+    if (Test-Path -LiteralPath $Folder) { Fail "$Folder already exists." }
+    New-Item -ItemType Directory -Path $Folder | Out-Null
+    docker compose exec -T postgres sh -c 'pg_dump -U $POSTGRES_USER -d $POSTGRES_DB -Fc -f /tmp/openrag.dump && pg_restore -l /tmp/openrag.dump >/dev/null'
+    if ($LASTEXITCODE -ne 0) { Fail 'The database could not be saved. Is OpenRAG running?' }
+    docker compose cp postgres:/tmp/openrag.dump "$Folder/database.dump"
+    if ($LASTEXITCODE -ne 0) { Fail 'The database could not be copied.' }
+    docker compose exec -T postgres rm /tmp/openrag.dump
+    docker compose cp backend:/data/uploads "$Folder/uploads"
+    if ($LASTEXITCODE -ne 0) { Fail 'The uploaded files could not be copied.' }
+    Write-Host "Saved to $Folder. Keep a copy of .env with it, but not in the same place."
+    Write-Host 'The search index is not in it: after a restore on a new server, documents have to be read again.'
+}
+
+function Restore-Backup([string]$Folder) {
+    if (-not $Folder -or -not (Test-Path -LiteralPath "$Folder/database.dump")) { Fail 'Name a backup folder: .\start.ps1 restore backups/<folder>' }
+    docker compose exec -T postgres true *> $null
+    if ($LASTEXITCODE -ne 0) { Fail 'Start OpenRAG first: .\start.ps1' }
+    if ((Read-Host "This replaces everyone's current data with $Folder. Type 'restore' to go on") -ne 'restore') { Fail 'Nothing was changed.' }
+    docker compose cp "$Folder/database.dump" postgres:/tmp/openrag.dump
+    docker compose exec -T postgres sh -c 'pg_restore -l /tmp/openrag.dump >/dev/null'
+    if ($LASTEXITCODE -ne 0) { Fail "The backup can't be read. Nothing was changed." }
+    docker compose stop backend worker bulk-worker beat admin-backend
+    # into a new database first, so a failure leaves the current one as it is
+    $steps = 'set -e; dropdb -U $POSTGRES_USER --if-exists restoring; createdb -U $POSTGRES_USER restoring; ' +
+        'pg_restore -U $POSTGRES_USER -d restoring --no-owner --single-transaction --exit-on-error /tmp/openrag.dump; rm /tmp/openrag.dump; ' +
+        'dropdb -U $POSTGRES_USER --if-exists --force before_restore; ' +
+        'psql -q -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d postgres -c ''ALTER DATABASE ''$POSTGRES_DB'' RENAME TO before_restore'' -c ''ALTER DATABASE restoring RENAME TO ''$POSTGRES_DB'
+    docker compose exec -T postgres sh -c $steps
+    if ($LASTEXITCODE -ne 0) { Fail 'The restore failed. The data from before is still there: .\start.ps1 starts it again.' }
+    Start-Stack
+    if (Test-Path -LiteralPath "$Folder/uploads") {
+        docker compose cp "$Folder/uploads/." backend:/data/uploads
+        docker compose exec -T -u root backend chown -R appuser /data/uploads
+    }
+    Write-Host 'Restored. The data from before is kept in the database before_restore until the next restore.'
 }
 
 Assert-Docker
@@ -105,6 +186,8 @@ switch ($Command) {
     'start'  { Start-Stack }
     'stop'   { docker compose down }
     'status' { docker compose ps -a }
+    'backup' { Save-Backup $Service }
+    'restore' { Restore-Backup $Service }
     'logs'   { if ($Service) { docker compose logs -f --tail 200 $Service } else { docker compose logs -f --tail 200 } }
 }
 exit $LASTEXITCODE

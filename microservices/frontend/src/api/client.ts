@@ -24,6 +24,8 @@ function describe(status: number, body: unknown): ApiError {
     const field = String(detail[0].loc?.at(-1) ?? "").replaceAll("_", " ");
     return new ApiError(`${field}: ${detail[0].msg}`, status, "validation");
   }
+  // from the gateway, which doesn't know our format
+  if (status === 429) return new ApiError("Too many requests. Wait a minute and try again.", status, "rate_limited");
   if (status === 413) return new ApiError("The file is too large.", status);
   return new ApiError(
     status >= 500 ? "The server had a problem. Try again in a moment." : "The request failed.",

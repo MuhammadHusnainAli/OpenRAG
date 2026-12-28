@@ -17,6 +17,9 @@ venv/
 .vscode/
 .DS_Store
 
+# ./start.sh backup
+backups/
+
 node_modules/
 dist/
 *.tsbuildinfo

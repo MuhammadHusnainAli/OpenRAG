@@ -1,3 +1,0 @@
-#!/bin/sh
-# Leave room for the multipart envelope, so the API (not nginx) judges file size.
-export NGINX_MAX_BODY_MB=$(( ${MAX_UPLOAD_MB:-50} + 2 ))

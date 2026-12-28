@@ -8,10 +8,9 @@ RUN npm ci --no-audit --no-fund
 COPY frontend frontend
 RUN npm run build --workspace @openrag/frontend
 
-# Serves the app and proxies /api, so browser and API share one origin.
+# Serves the app's files; the gateway puts it on one origin with the API.
 FROM nginxinc/nginx-unprivileged:1.29-alpine
-COPY frontend/nginx/limits.envsh /docker-entrypoint.d/10-limits.envsh
 COPY frontend/nginx/security-headers.conf /etc/nginx/security-headers.conf
-COPY frontend/nginx/default.conf.template /etc/nginx/templates/default.conf.template
+COPY frontend/nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/frontend/dist /usr/share/nginx/html
 EXPOSE 8080
