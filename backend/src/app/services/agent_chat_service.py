@@ -13,12 +13,11 @@ from collections.abc import AsyncGenerator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.agents import stream_agent
-from app.agents.tools import DocumentInfo
-from app.core.db import session_scope
+from app.data.catalog import Catalog
 from app.data.models import Agent, AgentVersion, Conversation, User
-from app.data.repositories import agents as agent_repo
 from app.data.repositories import conversations as conv_repo
 from app.data.repositories import messages as msg_repo
+from app.guardrails.policy import Policy, load_policy, screen_question
 from app.rag.search import agent_scope
 from app.services import budget, turns
 from app.services.chat_service import title_from
@@ -46,16 +45,14 @@ async def _get_or_create_conversation(
 
 
 def _events(
-    agent: Agent, version: AgentVersion, message: str, history: list[dict]
+    agent: Agent, version: AgentVersion, policy: Policy, message: str, history: list[dict]
 ) -> AsyncGenerator[dict, None]:
-    async def load_documents() -> list[DocumentInfo]:
-        async with session_scope() as db:
-            docs = await agent_repo.list_documents(db, version.id)
-        return [DocumentInfo(str(d.id), d.filename, d.status.value, d.chunk_count) for d in docs]
-
     return stream_agent(
-        scope=agent_scope(agent_id=str(agent.id), version_id=str(version.id)),
-        load_documents=load_documents,
+        scope=agent_scope(
+            tenant_id=str(agent.tenant_id), agent_id=str(agent.id), version_id=str(version.id)
+        ),
+        catalog=Catalog(agent.tenant_id, version_id=version.id),
+        policy=policy,
         instructions=version.system_prompt,
         model=version.model,
         history=history,
@@ -72,6 +69,8 @@ async def start_chat(
     conversation_id: str | None = None,
 ) -> AsyncGenerator[dict, None]:
     await budget.ensure_available(db, user.id)
+    policy = await load_policy(db, agent.tenant_id)
+    await screen_question(policy, message, agent.tenant_id, user.id)
     conv = await _get_or_create_conversation(
         db, agent, version, user, message, conversation_id
     )
@@ -82,7 +81,8 @@ async def start_chat(
     await db.commit()
 
     return turns.run(
-        _events(agent, version, message, history),
+        _events(agent, version, policy, message, history),
+        tenant_id=agent.tenant_id,
         payer_id=user.id,
         message=message,
         history=history,
@@ -98,8 +98,13 @@ async def start_public_chat(
     history: list[dict],
 ) -> AsyncGenerator[dict, None]:
     await budget.ensure_available(db, agent.owner_id)
+    policy = await load_policy(db, agent.tenant_id)
+    # the visitor sends the earlier turns too, so those are screened as well
+    asked = [t["content"] for t in history if t["role"] == "user"]
+    await screen_question(policy, "\n".join([*asked, message]), agent.tenant_id)
     return turns.run(
-        _events(agent, version, message, history),
+        _events(agent, version, policy, message, history),
+        tenant_id=agent.tenant_id,
         payer_id=agent.owner_id,
         message=message,
         history=history,

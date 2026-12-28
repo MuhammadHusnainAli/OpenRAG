@@ -11,7 +11,7 @@ export function SettingsPage() {
   return (
     <div className="page narrow">
       <header className="page-head"><MenuButton /><h1>Settings</h1></header>
-      <p className="muted">Signed in as {me?.email}</p>
+      <p className="muted">Signed in as {me?.email}, {me?.role === "admin" ? "an admin" : "a member"} of {me?.company}</p>
       <Appearance /><UsageBlock /><Password /><Keys />
     </div>
   );
@@ -80,7 +80,7 @@ function Keys() {
   const revoke = useAction((id: string) => api("DELETE", `/api/me/api-keys/${id}`), [["api-keys"]]);
   return (
     <section className="block"><h2>API keys</h2>
-      <p className="muted">For scripts and integrations. A key can do everything you can, except manage keys and your password.</p>
+      <p className="muted">For scripts and integrations. A key can do everything you can, except manage keys, people and your password. AI tools that speak MCP can search the company library at <code>{window.location.origin}/mcp</code> with a key as bearer token.</p>
       {fresh && (
         <Notice tone="good" action={<CopyButton text={fresh} label="Copy key" />}>
           Copy your key now. It won't be shown again.<code className="secret">{fresh}</code>

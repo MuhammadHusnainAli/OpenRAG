@@ -26,11 +26,11 @@ export function ChatView({
   const [picked, setPicked] = useState<Selection | null>(null);
   const [tab, setTab] = useState<"documents" | "evidence">(documents ? "documents" : "evidence");
 
-  const liveDone = live?.state === "done" ? live.citations : null;
+  const liveCitations = live?.citations;
   const citationsOf = (id: string): Citation[] =>
-    (id === LIVE_ID ? liveDone : messages.find((m) => m.id === id)?.citations) ?? [];
+    (id === LIVE_ID ? liveCitations : messages.find((m) => m.id === id)?.citations) ?? [];
   // default to the newest answer that cites something
-  const latest = liveDone?.length ? LIVE_ID : messages.findLast((m) => m.citations?.length)?.id;
+  const latest = liveCitations?.length ? LIVE_ID : messages.findLast((m) => m.citations?.length)?.id;
   const selection = picked && citationsOf(picked.messageId).length ? picked : null;
   const shown = selection?.messageId ?? latest;
   const citations = shown ? citationsOf(shown) : [];

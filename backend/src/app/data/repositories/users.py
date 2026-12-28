@@ -24,6 +24,8 @@ async def create(
     db: AsyncSession,
     *,
     email: str,
+    tenant_id: uuid.UUID,
+    role: str,
     password_hash: str | None = None,
     display_name: str | None = None,
     email_verified: bool = False,
@@ -31,6 +33,8 @@ async def create(
 ) -> User:
     user = User(
         email=email,
+        tenant_id=tenant_id,
+        role=role,
         password_hash=password_hash,
         display_name=display_name,
         email_verified=email_verified,

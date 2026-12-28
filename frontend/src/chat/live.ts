@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { streamChat } from "../api/client";
-import type { Citation, Step } from "../api/types";
+import type { Citation, Grounding, Step } from "../api/types";
 import { errorText } from "../lib";
 
 /** A turn in progress. Kept outside React so an answer keeps streaming while the user
@@ -10,6 +10,9 @@ export interface LiveTurn {
   text: string;
   steps: Step[];
   citations: Citation[];
+  /** The text is complete and its claims are being checked. */
+  checking?: boolean;
+  grounding?: Grounding | null;
   state: "streaming" | "done" | "error" | "stopped";
   error?: string;
 }
@@ -77,10 +80,12 @@ export async function startTurn({ key, path, question, body, headers, onEnd }: S
             : [...turn.steps, ev.step],
         };
       } else if ("error" in ev) turn = { ...turn, state: "error", error: ev.error };
-      else {
+      else if ("done" in ev) {
         conversationId = ev.conversation_id;
-        turn = { ...turn, state: "done", citations: ev.citations };
-      }
+        turn = {
+          ...turn, state: "done", checking: false, citations: ev.citations, grounding: ev.grounding,
+        };
+      } else turn = { ...turn, checking: true, citations: ev.citations };
       publish();
     }
     if (turn.state === "streaming") {

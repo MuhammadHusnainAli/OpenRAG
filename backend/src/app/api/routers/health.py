@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.core import broker
-from app.core.db import session_scope
+from app.core.db import system_session
 from app.rag.qdrant import qdrant
 
 router = APIRouter(prefix="/api/health", tags=["health"])
@@ -23,7 +23,7 @@ _TIMEOUT_S = 3
 
 
 async def _ping_postgres() -> None:
-    async with session_scope() as db:
+    async with system_session() as db:
         await db.execute(text("SELECT 1"))
 
 

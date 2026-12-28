@@ -14,6 +14,7 @@ services:
       POSTGRES_USER: openrag
       POSTGRES_PASSWORD: openrag
       POSTGRES_DB: openrag_test
+      APP_DB_PASSWORD: app-password
     volumes:
       - ./backend/db/db.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     healthcheck:
@@ -44,7 +45,9 @@ services:
     environment:
       APP_ENV: development
       SECRET_KEY: test-secret-key-not-for-production-0123456789abcdef
-      DATABASE_URL: postgresql+asyncpg://openrag:openrag@postgres:5432/openrag_test
+      DATABASE_URL: postgresql+asyncpg://openrag_app:app-password@postgres:5432/openrag_test
+      # the owner, past row-level security: only for resetting data between tests
+      OWNER_DATABASE_URL: postgresql+asyncpg://openrag:openrag@postgres:5432/openrag_test
       RABBITMQ_URL: amqp://openrag:openrag@rabbitmq:5672//
       QDRANT_URL: http://qdrant:6333
       COOKIE_SECURE: "false"

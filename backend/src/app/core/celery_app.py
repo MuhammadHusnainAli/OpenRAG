@@ -32,12 +32,19 @@ celery_app.conf.update(
     task_time_limit=600,                 # hard 10-min ceiling per document
     task_soft_time_limit=540,
     broker_connection_retry_on_startup=True,
+    # bulk imports have workers of their own, so they never delay an upload in a chat
+    task_routes={"app.services.ingestion.ingest_library_document": {"queue": "bulk"}},
     beat_schedule={
+        "dispatch-library": {
+            "task": "app.services.ingestion.dispatch_library",
+            "schedule": 10.0,
+            "options": {"expires": 10},
+        },
         "prune-expired": {
             "task": "app.services.maintenance.prune_expired",
             "schedule": 3600.0,
             "options": {"expires": 3000},  # don't pile up while workers are down
-        }
+        },
     },
 )
 

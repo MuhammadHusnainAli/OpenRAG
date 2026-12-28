@@ -90,6 +90,7 @@ textarea.input { padding: var(--s2) var(--s3); line-height: 1.5; resize: vertica
 /* feedback */
 .badge { padding: 0.1rem var(--s2); border-radius: 99px; font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; background: var(--bg-hover); color: var(--text-muted); }
 .badge-good { background: var(--accent-tint); color: var(--accent); }
+.badge-bad { background: var(--danger-tint); color: var(--danger); }
 .notice { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--s2) var(--s4); padding: var(--s3) var(--s4); border-radius: var(--r); }
 .notice > div { flex: 1 1 14rem; min-width: 0; }
 .notice-bad { background: var(--danger-tint); color: var(--danger); }

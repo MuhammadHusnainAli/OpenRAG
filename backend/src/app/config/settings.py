@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     #  core 
     app_env: str = "production"
     secret_key: str
-    frontend_origin: str = "http://localhost:3000"  # comma-separated, split below
+    frontend_origin: str = "http://localhost:5000"  # comma-separated, split below
 
     #  infrastructure
     database_url: str
@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     qdrant_url: str = "http://localhost:6333"
     qdrant_api_key: str | None = None
     qdrant_collection: str = "documents"
+    qdrant_shards: int = 1          # only read when the collection is created
 
     #  auth / jwt
     access_token_ttl_min: int = 15
@@ -42,7 +43,7 @@ class Settings(BaseSettings):
     microsoft_tenant: str = "common"
     github_client_id: str | None = None
     github_client_secret: str | None = None
-    oauth_redirect_base: str = "http://localhost:3000/api/auth"
+    oauth_redirect_base: str = "http://localhost:5000/api/auth"
 
     #  email policy 
     email_allowlist: str = ""  # comma-separated domains; empty => allow all
@@ -91,6 +92,13 @@ class Settings(BaseSettings):
     rate_limit_search: str = "60/minute"
     rate_limit_chat: str = "20/minute"
     rate_limit_upload: str = "30/hour"
+    rate_limit_mcp: str = "120/minute"
+    rate_limit_library: str = "1200/minute"  # library uploads come in bulk
+
+    # library documents handed to the bulk workers at a time; the rest wait in Postgres
+    bulk_max_in_flight: int = 200
+    # LiteLLM model that checks answers against their sources; empty = the chat model
+    guardrail_model: str = ""
 
     @field_validator("qdrant_api_key", "cookie_domain", "smtp_host", "smtp_user", mode="before")
     @classmethod

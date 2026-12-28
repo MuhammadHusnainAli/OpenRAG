@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "openrag-backend"
 version = "0.1.0"
-description = "OpenRAG self-hosted agentic RAG backend (FastAPI + LangChain + Qdrant)"
+description = "OpenRAG self-hosted agentic RAG backend (FastAPI + agent-harness-adk + Qdrant)"
 requires-python = ">=3.12"
 license = { text = "Apache-2.0" }
 
@@ -40,10 +40,10 @@ dependencies = [
 
     #  RAG: vectors, LLM (LiteLLM), embeddings, parsing 
     "qdrant-client>=1.12",
-    "langchain>=1.0.0",                # create_agent
-    "langchain-litellm>=0.12",         # ChatLiteLLM bridge
+    "agent-harness-adk>=0.3.1",        # the agent loop: tools, streaming, budgets, providers
+    "fastmcp>=4.2.11",                 # MCP server, mounted into the FastAPI app
     "langchain-text-splitters>=0.3",
-    "litellm>=1.50",                   # provider-agnostic chat + embeddings (Azure etc.)
+    "litellm>=1.50",                   # provider-agnostic embeddings (Azure etc.)
     "pyyaml>=6.0",                     # llm.yml config
     "fastembed>=0.4",                  # local sparse (BM25) embeddings
     "tiktoken>=0.8",

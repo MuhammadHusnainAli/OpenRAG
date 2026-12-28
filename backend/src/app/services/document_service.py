@@ -12,11 +12,11 @@ from app.data.models import Conversation, DocStatus, Document, User
 from app.data.repositories import documents as doc_repo
 from app.rag.qdrant import delete_by_document
 from app.services.errors import Conflict, NotFound, UploadError
+from app.services.ingestion import INGEST_TASK
 from app.utils.files import UploadRejected, safe_unlink, validate_and_store
 
 _settings = get_settings()
 
-INGEST_TASK = "app.services.ingestion.ingest_document"
 QUEUE_UNAVAILABLE = "The processing queue is unavailable. Try re-indexing later."
 
 
@@ -59,8 +59,8 @@ async def upload(
 
 
 async def _enqueue(db: AsyncSession, doc: Document) -> None:
-    if not await enqueue(INGEST_TASK, str(doc.id)):
-        await doc_repo.set_status(db, doc, DocStatus.failed, error=QUEUE_UNAVAILABLE)
+    if not await enqueue(INGEST_TASK, str(doc.id), str(doc.tenant_id)):
+        doc_repo.set_status(doc, DocStatus.failed, error=QUEUE_UNAVAILABLE)
         await db.commit()
 
 
@@ -73,12 +73,22 @@ async def get(
     return doc
 
 
+async def get_cited(
+    db: AsyncSession, conv: Conversation, document_id: str, user: User
+) -> Document:
+    """A file an answer in this chat may cite: one of its own, or from the library."""
+    doc = await doc_repo.get_by_id(db, document_id)
+    if doc is not None and doc.conversation_id is None:
+        return doc
+    return await get(db, conv, document_id, user)
+
+
 async def reindex(
     db: AsyncSession, conv: Conversation, document_id: str, user: User
 ) -> Document:
     """Re-run ingestion: after a failure, a stuck job, or a chunking change."""
     doc = await get(db, conv, document_id, user)
-    await doc_repo.set_status(db, doc, DocStatus.pending)
+    doc_repo.set_status(doc, DocStatus.pending)
     await db.commit()
     await _enqueue(db, doc)
     return doc
@@ -92,9 +102,7 @@ async def delete(db: AsyncSession, conv: Conversation, document_id: str, user: U
     doc = await get(db, conv, document_id, user)
 
     storage_path = doc.storage_path
-    doc_id, user_id = str(doc.id), str(doc.user_id)
-
     await db.delete(doc)
     await db.flush()
-    await delete_by_document(user_id, doc_id)
+    await delete_by_document(doc.tenant_id, doc.id)
     safe_unlink(storage_path)

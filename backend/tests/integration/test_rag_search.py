@@ -3,30 +3,37 @@ version-scoped isolation (embeddings mocked)."""
 
 from __future__ import annotations
 
+import datetime as dt
 import uuid
 
 import pytest
 
+from app.data.models import AgentDocument
 from app.rag.chunking import Chunk
-from app.rag.index import index_agent_chunks
-from app.rag.search import agent_scope, read_chunks, search, with_neighbours
+from app.rag.index import index_agent_document
+from app.rag.search import SearchFilter, agent_scope, read_chunks, search, with_neighbours
 
 pytestmark = pytest.mark.integration
 
 
 async def test_index_then_search_and_version_isolation():
-    agent_id = str(uuid.uuid4())
-    version_id = str(uuid.uuid4())
-    document_id = str(uuid.uuid4())
-    scope = agent_scope(agent_id=agent_id, version_id=version_id)
-
-    n = await index_agent_chunks(
+    agent_id, version_id, tenant_id = (str(uuid.uuid4()) for _ in range(3))
+    document = AgentDocument(
+        id=uuid.uuid4(),
+        tenant_id=tenant_id,
         agent_id=agent_id,
         version_id=version_id,
-        document_id=document_id,
-        owner_id=str(uuid.uuid4()),
-        source="france.txt",
-        chunks=[
+        owner_id=uuid.uuid4(),
+        filename="france.txt",
+        file_type="txt",
+        created_at=dt.datetime(2025, 12, 31, 23, 30, tzinfo=dt.UTC),
+    )
+    document_id = str(document.id)
+    scope = agent_scope(tenant_id=tenant_id, agent_id=agent_id, version_id=version_id)
+
+    n = await index_agent_document(
+        document,
+        [
             Chunk("The capital of France is Paris.", "Geography", 1, 1),
             Chunk("Paris is on the Seine.", "Geography", 2, 2),
         ],
@@ -45,7 +52,15 @@ async def test_index_then_search_and_version_isolation():
     [expanded] = await with_neighbours([first])
     assert expanded["after"] == "Paris is on the Seine." and expanded["before"] is None
 
-    # a different version of the same agent must see nothing (isolation)
-    other = agent_scope(agent_id=agent_id, version_id=str(uuid.uuid4()))
-    assert await search(other, "capital", top_k=5) == []
-    assert await read_chunks(other, document_id, 0, 8) == []
+    # filters narrow, with both days included
+    december = SearchFilter("txt", dt.date(2025, 12, 1), dt.date(2025, 12, 31))
+    assert len(await search(scope, "capital", narrow=december)) == 2
+    assert await search(scope, "capital", narrow=SearchFilter("pdf")) == []
+    assert await search(scope, "capital", narrow=SearchFilter(None, dt.date(2026, 1, 1))) == []
+
+    # another version of the same agent, or the same ids in another company, see nothing
+    ids = {"tenant_id": tenant_id, "agent_id": agent_id, "version_id": version_id}
+    for key in ("version_id", "tenant_id"):
+        other = agent_scope(**{**ids, key: str(uuid.uuid4())})
+        assert await search(other, "capital", top_k=5) == []
+        assert await read_chunks(other, document_id, 0, 8) == []

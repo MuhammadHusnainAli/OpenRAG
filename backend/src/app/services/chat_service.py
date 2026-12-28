@@ -8,12 +8,11 @@ from collections.abc import AsyncGenerator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.agents import stream_agent
-from app.agents.tools import DocumentInfo
-from app.core.db import session_scope
+from app.data.catalog import Catalog
 from app.data.models import Conversation, User
 from app.data.repositories import conversations as conv_repo
-from app.data.repositories import documents as doc_repo
 from app.data.repositories import messages as msg_repo
+from app.guardrails.policy import load_policy, screen_question
 from app.rag.search import conversation_scope
 from app.services import budget, turns
 from app.services.errors import Conflict
@@ -39,18 +38,11 @@ async def start_chat(
     if conv.agent_id is not None:
         raise Conflict("This conversation belongs to an agent. Continue it via the agent.")
     await budget.ensure_available(db, user.id)
+    policy = await load_policy(db, user.tenant_id)
+    await screen_question(policy, message, user.tenant_id, user.id)
 
     if conv.title == DEFAULT_TITLE:
         conv.title = title_from(message)
-
-    async def load_documents() -> list[DocumentInfo]:
-        async with session_scope() as own:  # runs while streaming, after `db` is closed
-            docs = await doc_repo.list_for_session(own, conv.id)
-        return [
-            DocumentInfo(str(d.id), d.filename, d.status.value, d.chunk_count)
-            for d in docs
-            if not document_ids or str(d.id) in document_ids
-        ]
 
     history = await msg_repo.history_as_llm(db, conv.id)
     await msg_repo.add(db, conv.id, "user", message)
@@ -60,12 +52,22 @@ async def start_chat(
     return turns.run(
         stream_agent(
             scope=conversation_scope(
-                user_id=str(user.id), session_id=str(conv.id), document_ids=document_ids
+                tenant_id=str(user.tenant_id),
+                user_id=str(user.id),
+                session_id=str(conv.id),
+                document_ids=document_ids,
             ),
-            load_documents=load_documents,
+            catalog=Catalog(
+                user.tenant_id,
+                user_id=user.id,
+                conversation_id=conv.id,
+                document_ids=document_ids,
+            ),
+            policy=policy,
             history=history,
             user_message=message,
         ),
+        tenant_id=user.tenant_id,
         payer_id=user.id,
         message=message,
         history=history,

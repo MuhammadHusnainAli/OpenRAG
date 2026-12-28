@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.services import ingestion
-from tests._support import upload_file
+from tests._support import ingest, upload_file
 
 pytestmark = pytest.mark.e2e
 
@@ -15,7 +14,7 @@ async def test_chat_streams_and_persists(make_user):
     sid = (await c.post("/api/sessions", json={"title": "T"})).json()["id"]
 
     doc_id = (await c.post(f"/api/sessions/{sid}/documents", files=upload_file())).json()["id"]
-    await ingestion._ingest(doc_id)
+    await ingest(doc_id)
 
     r = await c.post(
         f"/api/sessions/{sid}/chat", json={"message": "What is the capital of France?"}

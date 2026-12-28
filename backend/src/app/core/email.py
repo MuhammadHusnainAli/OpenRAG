@@ -72,6 +72,15 @@ async def send_verification_email(to: str, token: str) -> None:
     )
 
 
+async def send_invite_email(to: str, link: str, company: str) -> None:
+    await _send(
+        to,
+        f"Join {' '.join(company.split())} on OpenRAG",
+        f"You have been invited to {company} on OpenRAG.\n\nCreate your account:\n{link}\n\n"
+        "The link only works with this email address and expires in 7 days.",
+    )
+
+
 async def send_password_reset_email(to: str, token: str) -> None:
     """Links to the frontend, which collects the new password and POSTs the token to
     ``/api/auth/password-reset/confirm``."""

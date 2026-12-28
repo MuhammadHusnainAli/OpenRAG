@@ -5,9 +5,10 @@ from __future__ import annotations
 import pytest
 
 from app.core import rate_limit
-from app.core.db import session_scope
+from app.core.db import system_session
 from app.data.models import AuthProvider
 from app.data.repositories import login as login_repo
+from app.data.repositories import tenants as tenant_repo
 from app.data.repositories import users as user_repo
 from app.services import oauth_service
 from tests._support import PASSWORD
@@ -102,8 +103,11 @@ async def test_api_key_lifecycle(make_user, client):
 
 async def test_oauth_link_drops_unproven_password(client):
     """Pre-registering a victim's address must not leave a working password behind."""
-    async with session_scope() as db:
-        squatted = await user_repo.create(db, email="victim@example.com", password_hash="h")
+    async with system_session() as db:
+        company = await tenant_repo.create(db, "Squatter")
+        squatted = await user_repo.create(
+            db, email="victim@example.com", tenant_id=company.id, role="admin", password_hash="h"
+        )
         await db.commit()
         identity = oauth_service.Identity("g-1", "victim@example.com", True, "V", None)
         user = await oauth_service.login_or_create(db, AuthProvider.google, identity)

@@ -63,7 +63,7 @@ function Initialize-Settings {
         Write-Host 'Created .env.'
     }
     # only ever fills in blanks
-    $secrets = [ordered]@{ SECRET_KEY = 32; POSTGRES_PASSWORD = 24; RABBITMQ_PASSWORD = 24; QDRANT_API_KEY = 24 }
+    $secrets = [ordered]@{ SECRET_KEY = 32; POSTGRES_PASSWORD = 24; RABBITMQ_PASSWORD = 24; QDRANT_API_KEY = 24; APP_DB_PASSWORD = 24 }
     foreach ($key in $secrets.Keys) {
         if (-not (Get-Setting $key)) { Set-Setting $key (New-Hex $secrets[$key]); Write-Host "Generated $key." }
     }
@@ -86,14 +86,14 @@ function Initialize-Settings {
 function Start-Stack {
     Initialize-Settings
     Write-Host 'Building and starting. The first time takes several minutes.'
-    docker compose up -d --build --wait --wait-timeout 300 frontend worker beat
+    docker compose up -d --build --wait --wait-timeout 300 frontend worker bulk-worker beat
     if ($LASTEXITCODE -ne 0) {
         docker compose ps -a
         Fail 'Something did not start. Look at: .\start.ps1 logs'
     }
     $url = Get-Setting 'PUBLIC_URL'
     $port = Get-Setting 'WEB_PORT'
-    if (-not $port) { $port = '3000' }
+    if (-not $port) { $port = '5000' }
     if (-not $url) { $url = "http://localhost:$port" }
     Write-Host ''
     Write-Host "OpenRAG is running at $url" -ForegroundColor Green

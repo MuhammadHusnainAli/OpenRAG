@@ -14,6 +14,7 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=12, max_length=128)
     display_name: SafeStr | None = Field(default=None, max_length=120)
+    invite_token: str | None = Field(default=None, max_length=256)
 
 
 class LoginRequest(BaseModel):

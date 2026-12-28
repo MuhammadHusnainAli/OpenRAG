@@ -53,6 +53,10 @@ def test_client_ip_only_trusts_our_proxies(monkeypatch, hops, expected):
         ("POST", "/api/sessions/1/documents/2/reindex", "upload"),
         ("POST", "/api/sessions/1/search", "search"),
         ("GET", "/api/sessions/1/documents", None),
+        ("POST", "/api/library", "library"),
+        ("POST", "/api/library/1/reindex", "library"),
+        ("POST", "/api/library/search", "search"),
+        ("POST", "/mcp", "mcp"),
     ],
 )
 def test_rate_limit_buckets(method, path, bucket):

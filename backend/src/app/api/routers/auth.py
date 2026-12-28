@@ -20,7 +20,7 @@ from app.api.schemas.auth import (
 )
 from app.api.schemas.common import UserOut
 from app.config import get_settings
-from app.core.db import DB
+from app.core.db import SYSTEM_DB
 from app.core.deps import (
     ACCESS_COOKIE,
     REFRESH_COOKIE,
@@ -39,15 +39,19 @@ _PROVIDERS = {p.value for p in AuthProvider if p != AuthProvider.password}
 
 
 @router.post("/register", response_model=MessageResponse, status_code=status.HTTP_202_ACCEPTED)
-async def register(body: RegisterRequest, db: AsyncSession = DB):
+async def register(body: RegisterRequest, db: AsyncSession = SYSTEM_DB):
     await auth_service.register(
-        db, email=body.email, password=body.password, display_name=body.display_name
+        db,
+        email=body.email,
+        password=body.password,
+        display_name=body.display_name,
+        invite_token=body.invite_token,
     )
     return {"detail": "If the address is new, a verification email has been sent."}
 
 
 @router.post("/login", response_model=UserOut)
-async def login(body: LoginRequest, response: Response, db: AsyncSession = DB):
+async def login(body: LoginRequest, response: Response, db: AsyncSession = SYSTEM_DB):
     access, refresh = await auth_service.login(db, email=body.email, password=body.password)
     set_access_cookie(response, access)
     set_refresh_cookie(response, refresh)
@@ -56,7 +60,7 @@ async def login(body: LoginRequest, response: Response, db: AsyncSession = DB):
 
 
 @router.post("/refresh", response_model=MessageResponse)
-async def refresh(request: Request, response: Response, db: AsyncSession = DB):
+async def refresh(request: Request, response: Response, db: AsyncSession = SYSTEM_DB):
     raw = request.cookies.get(REFRESH_COOKIE)
     access, new_refresh = await auth_service.refresh(db, raw)
     set_access_cookie(response, access)
@@ -65,7 +69,7 @@ async def refresh(request: Request, response: Response, db: AsyncSession = DB):
 
 
 @router.post("/logout", response_model=MessageResponse)
-async def logout(request: Request, response: Response, db: AsyncSession = DB):
+async def logout(request: Request, response: Response, db: AsyncSession = SYSTEM_DB):
     await auth_service.logout(
         db,
         access_token=request.cookies.get(ACCESS_COOKIE),
@@ -76,27 +80,27 @@ async def logout(request: Request, response: Response, db: AsyncSession = DB):
 
 
 @router.get("/verify", response_model=MessageResponse)
-async def verify_email(token: str, db: AsyncSession = DB):
+async def verify_email(token: str, db: AsyncSession = SYSTEM_DB):
     await auth_service.verify_email(db, token)
     return {"detail": "Email verified. You can now sign in."}
 
 
 @router.post("/verify/resend", response_model=MessageResponse)
 async def resend_verification(
-    body: ResendVerificationRequest, db: AsyncSession = DB
+    body: ResendVerificationRequest, db: AsyncSession = SYSTEM_DB
 ):
     await auth_service.resend_verification(db, body.email)
     return {"detail": "If the account needs verification, a new email has been sent."}
 
 
 @router.post("/password-reset/request", response_model=MessageResponse)
-async def password_reset_request(body: PasswordResetRequest, db: AsyncSession = DB):
+async def password_reset_request(body: PasswordResetRequest, db: AsyncSession = SYSTEM_DB):
     await auth_service.request_password_reset(db, body.email)
     return {"detail": "If an account exists, a reset link has been sent."}
 
 
 @router.post("/password-reset/confirm", response_model=MessageResponse)
-async def password_reset_confirm(body: PasswordResetConfirm, db: AsyncSession = DB):
+async def password_reset_confirm(body: PasswordResetConfirm, db: AsyncSession = SYSTEM_DB):
     await auth_service.confirm_password_reset(db, body.token, body.new_password)
     return {"detail": "Password updated. Please sign in."}
 
@@ -135,7 +139,7 @@ async def oauth_callback(
     request: Request,
     code: str | None = None,
     state: str | None = None,
-    db: AsyncSession = DB,
+    db: AsyncSession = SYSTEM_DB,
 ):
     enum_provider = _check_provider(provider)
     if not code:

@@ -1,9 +1,9 @@
-"""Loader for ``config/llm.yml`` — the LiteLLM model/provider configuration.
+"""Loader for ``config/llm.yml`` — the model/provider configuration.
 
 Supports ``${VAR}`` and ``${VAR:-default}`` interpolation against the process
-environment so secrets stay in ``.env`` and never in source. The chat side
-exports the provider env vars LiteLLM expects; the embedding side passes
-api_base/api_key/api_version explicitly per call (no global conflict).
+environment so secrets stay in ``.env`` and never in source. Chat models run through
+agent-harness-adk (``app/agents/providers.py``), embeddings through LiteLLM; both get
+api_base/api_key/api_version explicitly.
 """
 
 from __future__ import annotations
@@ -54,42 +54,13 @@ class ProviderConfig(BaseModel):
         return value or None
 
     def litellm_kwargs(self) -> dict:
-        """Per-call kwargs for litellm.completion / litellm.aembedding."""
+        """Per-call kwargs for litellm.aembedding."""
         out: dict = {}
         for key in ("api_base", "api_key", "api_version"):
             val = self._clean(getattr(self, key))
             if val:
                 out[key] = val
         return out
-
-    def apply_chat_env(self) -> None:
-        """Export provider env vars LiteLLM recognises for the chat model.
-
-        Keyed off the provider prefix of ``model`` so ChatLiteLLM's environment
-        validation passes and custom Azure/OpenAI endpoints are honoured.
-        """
-        provider = self.model.split("/", 1)[0].lower()
-        key, base, version = (
-            self._clean(self.api_key),
-            self._clean(self.api_base),
-            self._clean(self.api_version),
-        )
-        mapping = {
-            "azure": ("AZURE_API_KEY", "AZURE_API_BASE", "AZURE_API_VERSION"),
-            "openai": ("OPENAI_API_KEY", "OPENAI_API_BASE", None),
-            "anthropic": ("ANTHROPIC_API_KEY", None, None),
-            "gemini": ("GEMINI_API_KEY", None, None),
-            "groq": ("GROQ_API_KEY", None, None),
-        }
-        key_env, base_env, ver_env = mapping.get(provider, (None, None, None))
-        if key_env and key:
-            os.environ.setdefault(key_env, key)
-        if base_env and base:
-            os.environ.setdefault(base_env, base)
-            if provider == "openai":
-                os.environ.setdefault("OPENAI_BASE_URL", base)
-        if ver_env and version:
-            os.environ.setdefault(ver_env, version)
 
 
 class LLMSettings(BaseModel):

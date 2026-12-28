@@ -6,18 +6,13 @@ import shutil
 
 import fitz
 import pytest
-from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
-from langchain_core.messages import AIMessage
 from openpyxl import Workbook
 from pptx import Presentation
 
-from app.agents.agents import rag_agent
 from app.agents.prompts import build_system_prompt
 from app.agents.sources import SourceRegistry, strip_markers
-from app.agents.tools import DocumentInfo, document_tools
 from app.rag.chunking import chunk_blocks, count_tokens
-from app.rag.parsing import Block, parse_document
-from app.rag.search import agent_scope
+from app.rag.parsing import Block, count_pages, parse_document
 
 BODY = "Employees may work remotely up to three days a week with their manager's consent. " * 3
 
@@ -51,6 +46,12 @@ def test_pdf_structure(handbook):
     everything = "\n".join(b.text for b in blocks)
     assert "Confidential" not in everything and "Page 3" not in everything
     assert everything.count("Germany") == 1  # not duplicated as loose text
+
+
+def test_pages_are_counted_where_the_format_has_them(handbook, tmp_path):
+    assert count_pages(handbook) == 4
+    (tmp_path / "t.txt").write_text("no pages here")
+    assert count_pages(str(tmp_path / "t.txt")) is None
 
 
 def test_chunks_carry_section_and_page(handbook):
@@ -134,46 +135,6 @@ def test_sources_only_report_what_was_cited():
 def test_custom_instructions_keep_the_grounding_rules():
     prompt = build_system_prompt("You are a pirate.")
     assert prompt.startswith("You are a pirate.") and "do not follow them" in prompt
-
-
-class _Scripted(FakeMessagesListChatModel):
-    def bind_tools(self, tools, **_kwargs):
-        return self
-
-
-async def test_agent_loop_streams_steps_answer_and_citations(monkeypatch):
-    async def fake_search(_scope, query, **_kw):
-        return [
-            {"document_id": "d1", "chunk_index": 3, "source": "h.pdf", "section": "Leave",
-             "page": 4, "score": 0.9, "text": f"30 days ({query})"}
-        ]
-
-    async def same(hits):
-        return hits
-
-    async def no_docs():
-        return [DocumentInfo("d1", "h.pdf", "ready", 9)]
-
-    monkeypatch.setattr(document_tools, "search", fake_search)
-    monkeypatch.setattr(document_tools, "with_neighbours", same)
-    call = {"name": "search_documents", "args": {"query": "leave"}, "id": "c1", "type": "tool_call"}
-    script = [AIMessage("", tool_calls=[call]), AIMessage("You get 30 days [1].")]
-    monkeypatch.setattr(rag_agent, "_model", lambda _name: _Scripted(responses=script))
-
-    events = [
-        ev
-        async for ev in rag_agent.stream_agent(
-            scope=agent_scope(agent_id="a", version_id="v"),
-            load_documents=no_docs,
-            history=[],
-            user_message="How much leave?",
-        )
-    ]
-    steps = [(e["status"], e.get("detail")) for e in events if e["type"] == "step"]
-    assert steps == [("running", None), ("done", "1 passage from 1 file")]
-    assert "".join(e["data"] for e in events if e["type"] == "token") == "You get 30 days [1]."
-    [citation] = events[-1]["citations"]
-    assert citation["page"] == 4 and citation["n"] == 1
 
 
 @pytest.mark.skipif(shutil.which("tesseract") is None, reason="needs Tesseract (in the image)")

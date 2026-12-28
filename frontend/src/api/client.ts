@@ -1,4 +1,4 @@
-import type { Citation, Step } from "./types";
+import type { Citation, Grounding, Step } from "./types";
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string) {
@@ -64,7 +64,15 @@ export type ChatEvent =
   | { token: string }
   | { step: Step }
   | { error: string }
-  | { done: true; citations: Citation[]; conversation_id?: string };
+  /** The text is complete; its claims are being checked against the passages. */
+  | { citations: Citation[] }
+  | {
+      done: true;
+      citations: Citation[];
+      grounding?: Grounding | null;
+      conversation_id?: string;
+      message_id?: string;
+    };
 
 /** Incremental SSE parser: feed it decoded text, get complete events back. */
 export function createSseParser(): (chunk: string) => ChatEvent[] {

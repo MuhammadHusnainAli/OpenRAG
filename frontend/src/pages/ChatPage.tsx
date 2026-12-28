@@ -3,7 +3,7 @@ import { DropdownMenu as Menu } from "radix-ui";
 import { useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
-import { docsPath, queryClient, useAction, useConfig, useDocs, useSession } from "../api/queries";
+import { docsPath, queryClient, useAction, useConfig, useDocs, useLibrarySummary, useSession } from "../api/queries";
 import type { Session } from "../api/types";
 import { ChatView } from "../chat/ChatView";
 import { Composer } from "../chat/Composer";
@@ -30,6 +30,7 @@ function Chat({ id, onCreated }: { id?: string; onCreated: (id: string) => void 
   const live = useLiveTurn(id ?? "");
   const docs = useDocs(id ? docsPath.session(id) : null);
   const uploader = useUploader();
+  const inLibrary = useLibrarySummary().data?.find((t) => t.group === "ready")?.documents ?? 0;
   const [panel, setPanel] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const creating = useRef<Promise<string> | null>(null);
@@ -91,7 +92,7 @@ function Chat({ id, onCreated }: { id?: string; onCreated: (id: string) => void 
       {id && docs.isPending ? <Skeleton /> : hasDocs ? (
         <DocumentList docs={list} pending={uploader.pending} basePath={docsPath.session(id ?? "")} />
       ) : (
-        <p className="panel-empty">Documents you add belong to this chat only.</p>
+        <p className="panel-empty">Documents you add here belong to this chat only. Answers also use the company library.</p>
       )}
       <FilePick accept={acceptOf(config?.upload_extensions)} onFiles={addFiles}>Add documents</FilePick>
     </>
@@ -134,8 +135,8 @@ function Chat({ id, onCreated }: { id?: string; onCreated: (id: string) => void 
             </>
           ) : (
             <>
-              <h2>Add documents, then ask</h2>
-              <p>Answers use only what is in your documents, and every claim links to the passage it came from.</p>
+              <h2>{inLibrary ? "Ask the company library" : "Add documents, then ask"}</h2>
+              <p>{inLibrary ? `${inLibrary.toLocaleString()} ${inLibrary === 1 ? "document is" : "documents are"} ready to search. You can also add files to this chat only. ` : ""}Answers use only what is in your documents, and every claim links to the passage it came from.</p>
               <FilePick primary accept={acceptOf(config?.upload_extensions)} onFiles={addFiles}>Choose documents</FilePick>
               {config && (
                 <p className="fine">

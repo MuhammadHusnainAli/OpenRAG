@@ -17,7 +17,7 @@ import aio_pika
 
 from app.config import get_settings
 from app.core import token_cache
-from app.core.db import session_scope
+from app.core.db import system_session
 from app.core.logging import get_logger
 
 _settings = get_settings()
@@ -63,7 +63,7 @@ async def _on_reconnect(*_args) -> None:
     """Replay revocations missed during the outage before trusting the cache again."""
     global connected
     try:
-        async with session_scope() as db:
+        async with system_session() as db:
             token_cache.bulk_load(await token_cache.load_active(db))
         connected = True
         log.info("broker.reconnected")

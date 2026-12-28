@@ -25,7 +25,7 @@ from app.data.models import AuthProvider, User
 from app.data.repositories import oauth as oauth_repo
 from app.data.repositories import tokens as token_repo
 from app.data.repositories import users as user_repo
-from app.services import auth_service
+from app.services import auth_service, tenant_service
 from app.services.errors import ServiceError
 
 _settings = get_settings()
@@ -275,9 +275,18 @@ async def login_or_create(db: AsyncSession, provider: AuthProvider, identity: Id
         )
         return existing
 
+    tenant_id, role = await tenant_service.place_new_user(
+        db,
+        email=normalized,
+        name=identity.display_name,
+        invite_token=None,
+        email_proven=identity.email_verified,
+    )
     user = await user_repo.create(
         db,
         email=normalized,
+        tenant_id=tenant_id,
+        role=role,
         password_hash=None,
         display_name=identity.display_name,
         email_verified=identity.email_verified,

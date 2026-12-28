@@ -8,11 +8,11 @@ import uuid
 import pytest
 
 from app.config import get_settings
-from app.core.db import session_scope
+from app.core.db import tenant_session
 from app.data.repositories import messages as msg_repo
 from app.rag.qdrant import qdrant
 from app.services import ingestion, turns
-from tests._support import set_tokens_used, upload_file
+from tests._support import as_owner, ingest, set_tokens_used, upload_file
 
 pytestmark = pytest.mark.e2e
 
@@ -20,7 +20,7 @@ pytestmark = pytest.mark.e2e
 async def _session_with_doc(c):
     sid = (await c.post("/api/sessions", json={"title": "T"})).json()["id"]
     doc = (await c.post(f"/api/sessions/{sid}/documents", files=upload_file())).json()
-    await ingestion._ingest(doc["id"])
+    await ingest(doc["id"])
     return sid, doc["id"]
 
 
@@ -53,8 +53,8 @@ async def test_reindex_is_idempotent(make_user):
     before = await _points(doc_id)
     r = await c.post(f"/api/sessions/{sid}/documents/{doc_id}/reindex")
     assert r.status_code == 202 and r.json()["status"] == "pending"
-    await ingestion._ingest(doc_id)
-    await ingestion._ingest(doc_id)  # redelivery
+    await ingest(doc_id)
+    await ingest(doc_id)  # redelivery
     assert await _points(doc_id) == before == 1
 
 
@@ -68,10 +68,10 @@ async def test_transient_failure_retries_then_fails_cleanly(make_user, monkeypat
 
     monkeypatch.setattr("app.rag.index.embed_dense", boom)
     with pytest.raises(ingestion.TransientIngestError):
-        await ingestion._ingest(doc["id"], can_retry=True)
+        await ingest(doc["id"], can_retry=True)
     [d] = (await c.get(f"/api/sessions/{sid}/documents")).json()
     assert d["status"] == "pending"
-    await ingestion._ingest(doc["id"])
+    await ingest(doc["id"])
     [d] = (await c.get(f"/api/sessions/{sid}/documents")).json()
     assert d["status"] == "failed" and "internal-endpoint" not in d["error"]
 
@@ -131,7 +131,7 @@ async def test_public_chat_is_charged_to_the_owner(make_user, client):
 
 async def test_signing_in_does_not_bypass_the_public_key(make_user):
     owner, _ = await make_user()
-    other, _ = await make_user()
+    other, _ = await make_user(colleague_of=owner)
     aid = await _live_agent(owner)
     sharing = f"/api/agents/{aid}/sharing"
     await owner.patch(sharing, json={"visibility": "public", "public_key": "k"})
@@ -152,7 +152,7 @@ async def test_agent_model_restriction(make_user):
 
 async def test_access_list_and_bad_ids(make_user):
     owner, _ = await make_user()
-    _, email = await make_user()
+    _, email = await make_user(colleague_of=owner)
     aid = (await owner.post("/api/agents", json={"name": "A"})).json()["id"]
     await owner.post(f"/api/agents/{aid}/access", json={"email": email})
     [grant] = (await owner.get(f"/api/agents/{aid}/access")).json()
@@ -165,6 +165,7 @@ async def test_disconnect_saves_partial_answer_and_charges(make_user, how):
     c, _ = await make_user()
     sid = uuid.UUID((await c.post("/api/sessions", json={})).json()["id"])
     uid = uuid.UUID((await c.get("/api/me")).json()["id"])
+    [(tenant,)] = await as_owner("SELECT tenant_id FROM users WHERE id = :i", i=uid)
 
     async def endless():
         while True:
@@ -174,7 +175,12 @@ async def test_disconnect_saves_partial_answer_and_charges(make_user, how):
 
     first = asyncio.Event()
     gen = turns.run(
-        endless(), payer_id=uid, message="q" * 40, history=[], conversation_id=sid
+        endless(),
+        tenant_id=tenant,
+        payer_id=uid,
+        message="q" * 40,
+        history=[],
+        conversation_id=sid,
     )
 
     async def consume():
@@ -192,7 +198,7 @@ async def test_disconnect_saves_partial_answer_and_charges(make_user, how):
             await task
     await asyncio.gather(*turns._tasks)
 
-    async with session_scope() as db:
+    async with tenant_session(tenant) as db:
         [msg] = await msg_repo.list_for_conversation(db, sid)
     assert msg.role == "assistant" and msg.content.startswith("partial answer")
     assert msg.complete is False

@@ -20,7 +20,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.config import get_settings
-from app.core.db import session_scope
+from app.core.db import system_session
 
 _settings = get_settings()
 
@@ -91,6 +91,12 @@ def spec_for(method: str, path: str) -> tuple[str, str] | None:
         return "session", _settings.rate_limit_session
     if method != "POST":
         return None
+    if path == "/mcp":
+        return "mcp", _settings.rate_limit_mcp
+    if path.startswith("/api/library"):
+        # before "/search" and "/documents": those limits are for single chats
+        kind = "search" if path.endswith("/search") else "library"
+        return kind, getattr(_settings, f"rate_limit_{kind}")
     if path.endswith("/chat"):
         return "chat", _settings.rate_limit_chat
     if path.endswith("/search"):
@@ -114,7 +120,7 @@ class RateLimitMiddleware:
 
         bucket, spec = match
         key = f"{bucket}:ip:{client_ip(Request(scope))}"[:255]
-        async with session_scope() as db:
+        async with system_session() as db:
             allowed, retry_after = await enforce_limit(db, key, spec)
             await db.commit()
 

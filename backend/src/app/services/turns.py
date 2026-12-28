@@ -11,10 +11,11 @@ import uuid
 from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass, field
 
-from app.core.db import session_scope
+from app.core.db import tenant_session
 from app.core.logging import get_logger
 from app.data.repositories import conversations as conv_repo
 from app.data.repositories import messages as msg_repo
+from app.guardrails import events
 from app.services import budget
 
 log = get_logger("chat")
@@ -23,6 +24,7 @@ _tasks: set[asyncio.Task] = set()
 
 @dataclass
 class _Turn:
+    tenant_id: uuid.UUID
     payer_id: uuid.UUID
     conversation_id: uuid.UUID | None
     prompt_text: str
@@ -30,7 +32,9 @@ class _Turn:
     citations: list[dict] = field(default_factory=list)
     usage: dict = field(default_factory=dict)
     steps: dict[str, dict] = field(default_factory=dict)    # by id; last state wins
+    grounding: dict | None = None
     complete: bool = False
+    message_id: uuid.UUID | None = None
 
     @staticmethod
     def _closed(step: dict) -> dict:
@@ -44,11 +48,11 @@ class _Turn:
         tokens = int(self.usage.get("total_tokens") or 0) or budget.estimate_tokens(
             self.prompt_text, self.text
         )
-        async with session_scope() as db:
+        async with tenant_session(self.tenant_id) as db:
             if self.conversation_id is not None and self.text:
                 # the conversation may have been deleted while we were streaming
                 if await conv_repo.touch(db, self.conversation_id):
-                    await msg_repo.add(
+                    saved = await msg_repo.add(
                         db,
                         self.conversation_id,
                         "assistant",
@@ -57,9 +61,14 @@ class _Turn:
                         token_usage=self.usage or None,
                         steps=[self._closed(s) for s in self.steps.values()] or None,
                         complete=self.complete,
+                        grounding=self.grounding,
                     )
+                    self.message_id = saved.id
             await budget.charge(db, self.payer_id, tokens)
             await db.commit()
+        if self.grounding and self.grounding["status"] == "unsupported":
+            note = self.grounding["note"] or self.text[:200]
+            await events.record(self.tenant_id, "unsupported_answer", note, self.payer_id)
 
 
 async def _save_logged(turn: _Turn) -> None:
@@ -70,15 +79,17 @@ async def _save_logged(turn: _Turn) -> None:
 
 
 async def run(
-    events: AsyncIterator[dict],
+    stream: AsyncIterator[dict],
     *,
+    tenant_id: uuid.UUID,
     payer_id: uuid.UUID,
     message: str,
     history: list[dict],
     conversation_id: uuid.UUID | None = None,
 ) -> AsyncGenerator[dict, None]:
-    """Yields token/step events then one terminal ``done`` or ``error`` event."""
+    """Yields token/step/answer events then one terminal ``done`` or ``error`` event."""
     turn = _Turn(
+        tenant_id=tenant_id,
         payer_id=payer_id,
         conversation_id=conversation_id,
         prompt_text=message + "".join(h["content"] for h in history),
@@ -86,16 +97,21 @@ async def run(
     finished = False
     try:
         try:
-            async for ev in events:
+            async for ev in stream:
                 if ev["type"] == "token":
                     turn.text += ev["data"]
                     yield ev
                 elif ev["type"] == "step":
                     turn.steps[ev["id"]] = {k: v for k, v in ev.items() if k != "type"}
                     yield ev
+                elif ev["type"] == "answer":
+                    # from here on nothing is lost if the client leaves
+                    turn.complete = True
+                    turn.citations, turn.usage = ev["citations"], ev["usage"]
+                    yield {"type": "answer", "citations": turn.citations}
                 elif ev["type"] == "done":
-                    turn.citations = ev["citations"]
-                    turn.usage = ev.get("usage") or {}
+                    turn.citations, turn.usage = ev["citations"], ev.get("usage") or {}
+                    turn.grounding = ev.get("grounding")
         except Exception as exc:  # noqa: BLE001 — internals must not reach the client
             log.error(
                 "chat.agent_error",
@@ -112,7 +128,9 @@ async def run(
         yield {
             "type": "done",
             "citations": turn.citations,
+            "grounding": turn.grounding,
             "conversation_id": str(conversation_id) if conversation_id else None,
+            "message_id": str(turn.message_id) if turn.message_id else None,
         }
     finally:
         if not finished:

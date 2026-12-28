@@ -1,6 +1,7 @@
 import type { Link, Root, Text } from "mdast";
 import { describe, expect, it } from "vitest";
 import { createSseParser } from "./api/client";
+import { filterQuery } from "./api/queries";
 import { remarkCitations } from "./chat/citations";
 import { ageGroup, formatBytes } from "./lib";
 import { withoutLiveTurn } from "./messages";
@@ -10,6 +11,14 @@ describe("SSE parser", () => {
     const parse = createSseParser();
     expect(parse('data: {"tok')).toEqual([]);
     expect(parse('en":"a\\n\\nb"}\n\ndata: {"token":"c"}\n\n')).toEqual([{ token: "a\n\nb" }, { token: "c" }]);
+  });
+});
+
+describe("document filters", () => {
+  const none = { name: "", file_type: "", uploaded_from: "", uploaded_to: "", status: "", mine: false };
+  it("sends only what is set", () => {
+    expect(filterQuery(none)).toBe("");
+    expect(filterQuery({ ...none, name: "a&b", mine: true }, { group_by: "month" })).toBe("group_by=month&name=a%26b&mine=true");
   });
 });
 

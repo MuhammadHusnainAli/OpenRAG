@@ -1,8 +1,9 @@
 import { ArrowDown, RotateCcw } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Citation, Step } from "../api/types";
+import type { Citation, Grounding, Rating, Step } from "../api/types";
 import { Button, CopyButton, Notice } from "../ui";
 import { Answer } from "./Answer";
+import { Feedback, GroundingNote } from "./Feedback";
 import type { LiveTurn } from "./live";
 import { Steps } from "./Steps";
 
@@ -13,6 +14,9 @@ export interface Turn {
   citations: Citation[] | null;
   steps: Step[] | null;
   complete?: boolean;
+  grounding?: Grounding | null;
+  /** Undefined when the reader can't rate it, e.g. behind a public link. */
+  feedback?: Rating | null;
 }
 /** Which passage is open: citation numbers restart per answer, so both parts matter. */
 export interface Selection { messageId: string; n: number }
@@ -52,7 +56,11 @@ export function Transcript({ messages, live, selection, onSelect, onRetry }: {
           onCite={(n) => onSelect({ messageId: t.id, n })}
         />
         {t.complete === false && <p className="muted">This answer was interrupted and may be missing something.</p>}
-        <div className="turn-actions"><CopyButton text={t.content} label="Copy answer" /></div>
+        <GroundingNote grounding={t.grounding} />
+        <div className="turn-actions">
+          <CopyButton text={t.content} label="Copy answer" />
+          {t.feedback !== undefined && <Feedback messageId={t.id} value={t.feedback} />}
+        </div>
       </article>
     );
 
@@ -72,15 +80,24 @@ export function Transcript({ messages, live, selection, onSelect, onRetry }: {
             <>
               {row({ id: "question", role: "user", content: live.question, citations: null, steps: null })}
               {live.state === "done" ? (
-                row({ id: LIVE_ID, role: "assistant", content: live.text, citations: live.citations, steps: live.steps })
+                row({ id: LIVE_ID, role: "assistant", content: live.text, citations: live.citations, steps: live.steps, grounding: live.grounding })
               ) : (
                 <article className="turn-answer" aria-label="Answer" aria-busy={live.state === "streaming"}>
                   <Steps steps={live.steps} live={live.state === "streaming" && !live.text} />
-                  {live.text && <Answer text={live.text} citations={[]} />}
+                  {live.text && (
+                    <Answer
+                      text={live.text} citations={live.citations}
+                      active={selection?.messageId === LIVE_ID ? selection.n : undefined}
+                      onCite={(n) => onSelect({ messageId: LIVE_ID, n })}
+                    />
+                  )}
+                  {live.checking && live.state === "streaming" && (
+                    <p className="thinking" role="status">Checking the answer against its sources</p>
+                  )}
                   {live.state === "streaming" && !live.text && !live.steps.some((s) => s.status === "running") && (
                     <p className="thinking" role="status">{live.steps.length ? "Weighing the evidence" : "Working out what to look for"}</p>
                   )}
-                  {live.state === "stopped" && <p className="muted">You stopped this answer.</p>}
+                  {live.state === "stopped" && !live.checking && <p className="muted">You stopped this answer.</p>}
                   {live.state === "error" && (
                     <Notice action={onRetry && (
                       <Button size="sm" onClick={() => onRetry(live.question)}><RotateCcw aria-hidden />Ask again</Button>

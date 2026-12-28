@@ -29,6 +29,10 @@ class SourceRegistry:
             }
         return self._by_passage[key]["n"]
 
+    @property
+    def count(self) -> int:
+        return len(self._by_passage)
+
     def cited_in(self, answer: str) -> list[dict]:
         """Only what the answer actually refers to: evidence, not a retrieval dump."""
         cited = {int(n) for m in _MARKER.finditer(answer) for n in m[1].split(",")}

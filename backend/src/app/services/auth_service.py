@@ -31,6 +31,7 @@ from app.data.models import User
 from app.data.repositories import login as login_repo
 from app.data.repositories import tokens as token_repo
 from app.data.repositories import users as user_repo
+from app.services import tenant_service
 from app.services.errors import (
     AccountLocked,
     EmailPolicyError,
@@ -77,7 +78,12 @@ async def issue_tokens(
 
 #  registration 
 async def register(
-    db: AsyncSession, *, email: str, password: str, display_name: str | None
+    db: AsyncSession,
+    *,
+    email: str,
+    password: str,
+    display_name: str | None,
+    invite_token: str | None = None,
 ) -> None:
     """Create an unverified account and send verification. Anti-enumeration:
     succeeds quietly if the email already exists (caller returns a generic msg)."""
@@ -94,9 +100,14 @@ async def register(
     if existing is not None:
         return  # do not reveal that the address is taken
 
+    tenant_id, role = await tenant_service.place_new_user(
+        db, email=normalized, name=display_name, invite_token=invite_token, email_proven=False
+    )
     user = await user_repo.create(
         db,
         email=normalized,
+        tenant_id=tenant_id,
+        role=role,
         password_hash=password_hash,
         display_name=display_name,
         email_verified=not _settings.require_email_verification,

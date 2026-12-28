@@ -1,6 +1,6 @@
 """The one retrieval path: hybrid search -> rerank -> de-duplicate -> expand.
 
-Every query runs inside a ``Scope``. Scopes are only built by the two constructors
+Every query runs inside a ``Scope``. Scopes are only built by the constructors
 below, which require the tenant identifiers, so no call site can forget the filter.
 Treat any retrieval path without a scope as a critical bug.
 """
@@ -8,6 +8,7 @@ Treat any retrieval path without a scope as a critical bug.
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 from dataclasses import dataclass
 from typing import Literal
 
@@ -15,7 +16,7 @@ from qdrant_client import models
 
 from app.config import get_settings
 from app.rag.embeddings import embed_dense_query, embed_sparse
-from app.rag.index import point_id
+from app.rag.index import LIBRARY, point_id
 from app.rag.qdrant import DENSE, SPARSE, qdrant
 from app.rag.rerank import rerank
 
@@ -23,6 +24,10 @@ _settings = get_settings()
 
 SearchType = Literal["hybrid", "dense", "sparse"]
 MAX_TOP_K = 20
+# rank with the compressed vectors, then rescore three times the shortlist exactly
+_PRECISE = models.SearchParams(
+    hnsw_ef=128, quantization=models.QuantizationSearchParams(rescore=True, oversampling=3.0)
+)
 
 
 @dataclass(frozen=True)
@@ -36,26 +41,62 @@ def _match(key: str, value: str) -> models.FieldCondition:
     return models.FieldCondition(key=key, match=models.MatchValue(value=value))
 
 
-def _tenant_filter(
-    user_id: str, session_id: str, document_ids: list[str] | None
-) -> models.Filter:
-    must = [_match("user_id", user_id), _match("session_id", session_id)]
+@dataclass(frozen=True)
+class SearchFilter:
+    """Narrows a search inside its scope. Never widens it."""
+
+    file_type: str | None = None
+    uploaded_from: dt.date | None = None    # both ends included, UTC days
+    uploaded_to: dt.date | None = None
+
+    def conditions(self) -> list[models.FieldCondition]:
+        out = []
+        if self.file_type:
+            kind = self.file_type.lower().lstrip(".")
+            kinds = ["html", "htm"] if kind == "html" else [kind]
+            out.append(models.FieldCondition(key="file_type", match=models.MatchAny(any=kinds)))
+        if self.uploaded_from or self.uploaded_to:
+            end = self.uploaded_to and self.uploaded_to + dt.timedelta(days=1)
+            out.append(
+                models.FieldCondition(
+                    key="uploaded_at",
+                    range=models.DatetimeRange(gte=self.uploaded_from, lt=end),
+                )
+            )
+        return out
+
+
+def conversation_scope(
+    *, tenant_id: str, user_id: str, session_id: str, document_ids: list[str] | None = None
+) -> Scope:
+    """The chat's own files plus the company library."""
+    own = models.Filter(must=[_match("user_id", user_id), _match("session_id", session_id)])
+    must: list = [
+        _match("tenant_id", tenant_id),
+        models.Filter(should=[own, _match("place", LIBRARY)]),
+    ]
     if document_ids:
         must.append(
             models.FieldCondition(key="document_id", match=models.MatchAny(any=document_ids))
         )
-    return models.Filter(must=must)
+    return Scope(models.Filter(must=must))
 
 
-def conversation_scope(
-    *, user_id: str, session_id: str, document_ids: list[str] | None = None
-) -> Scope:
-    return Scope(_tenant_filter(user_id, session_id, document_ids))
-
-
-def agent_scope(*, agent_id: str, version_id: str) -> Scope:
+def library_scope(*, tenant_id: str) -> Scope:
     return Scope(
-        models.Filter(must=[_match("agent_id", agent_id), _match("version_id", version_id)])
+        models.Filter(must=[_match("tenant_id", tenant_id), _match("place", LIBRARY)])
+    )
+
+
+def agent_scope(*, tenant_id: str, agent_id: str, version_id: str) -> Scope:
+    return Scope(
+        models.Filter(
+            must=[
+                _match("tenant_id", tenant_id),
+                _match("agent_id", agent_id),
+                _match("version_id", version_id),
+            ]
+        )
     )
 
 
@@ -69,17 +110,23 @@ def _hit(payload: dict, score: float) -> dict:
         "page": payload.get("page_start"),
         "page_end": payload.get("page_end"),
         "score": score,
+        "suspicious": bool(payload.get("suspicious")),
+        "verified": bool(payload.get("verified")),
     }
 
 
 async def _candidates(
-    scope: Scope, query: str, search_type: SearchType, limit: int
+    flt: models.Filter, query: str, search_type: SearchType, limit: int
 ) -> list[dict]:
-    common = {"query_filter": scope.filter, "limit": limit, "with_payload": True}
+    common = {"query_filter": flt, "limit": limit, "with_payload": True}
     collection = _settings.qdrant_collection
     if search_type == "dense":
         res = await qdrant.query_points(
-            collection, query=await embed_dense_query(query), using=DENSE, **common
+            collection,
+            query=await embed_dense_query(query),
+            using=DENSE,
+            search_params=_PRECISE,
+            **common,
         )
     elif search_type == "sparse":
         [sparse_vec] = await asyncio.to_thread(embed_sparse, [query])
@@ -91,8 +138,10 @@ async def _candidates(
         res = await qdrant.query_points(
             collection,
             prefetch=[
-                models.Prefetch(query=vec, using=name, filter=scope.filter, limit=limit)
-                for vec, name in ((dense_vec, DENSE), (sparse_vec, SPARSE))
+                models.Prefetch(
+                    query=dense_vec, using=DENSE, filter=flt, limit=limit, params=_PRECISE
+                ),
+                models.Prefetch(query=sparse_vec, using=SPARSE, filter=flt, limit=limit),
             ],
             query=models.FusionQuery(fusion=models.Fusion.RRF),
             **common,
@@ -113,11 +162,17 @@ def _distinct(hits: list[dict]) -> list[dict]:
 
 
 async def search(
-    scope: Scope, query: str, *, search_type: SearchType = "hybrid", top_k: int = 8
+    scope: Scope,
+    query: str,
+    *,
+    search_type: SearchType = "hybrid",
+    top_k: int = 8,
+    narrow: SearchFilter | None = None,
 ) -> list[dict]:
     top_k = max(1, min(top_k, MAX_TOP_K))
     shortlist = max(top_k, _settings.rerank_candidates) if _settings.rerank_model else top_k * 2
-    hits = await _candidates(scope, query, search_type, shortlist)
+    flt = models.Filter(must=[*scope.filter.must, *(narrow.conditions() if narrow else [])])
+    hits = await _candidates(flt, query, search_type, shortlist)
     return (await rerank(query, _distinct(hits)))[:top_k]
 
 

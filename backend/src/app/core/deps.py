@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.core import broker, cache, token_cache
-from app.core.db import DB
+from app.core.db import DB, bind_system, bind_tenant, system_session
 from app.core.security import API_KEY_PREFIX, decode_access_token, sha256_hex
 from app.data.models import User
 from app.data.repositories import api_keys as key_repo
@@ -78,6 +78,21 @@ async def _user_id_from_api_key(db: AsyncSession, raw: str) -> str | None:
     return str(key.user_id)
 
 
+async def user_from_api_key(raw: str) -> User | None:
+    """For the MCP server, which authenticates outside FastAPI's dependencies."""
+    if not raw.startswith(API_KEY_PREFIX):
+        return None
+    async with system_session() as db:
+        user_id = await _user_id_from_api_key(db, raw)
+        user = await user_repo.get_by_id(db, user_id) if user_id else None
+        await db.commit()
+    return user if user is not None and _may_sign_in(user) else None
+
+
+def _may_sign_in(user: User) -> bool:
+    return user.is_active and (user.email_verified or not _settings.require_email_verification)
+
+
 async def _user_id_from_jwt(db: AsyncSession, token: str) -> str | None:
     try:
         payload = decode_access_token(token)
@@ -105,6 +120,8 @@ async def current_user(
     token = _extract_token(request)
     if not token:
         raise credentials_error
+    # the account is looked up first; from then on the session is the company's
+    await bind_system(db)
     via_api_key = token.startswith(API_KEY_PREFIX)
     resolve = _user_id_from_api_key if via_api_key else _user_id_from_jwt
     user_id = await resolve(db, token)
@@ -115,14 +132,31 @@ async def current_user(
     if user is None or not user.is_active:
         raise credentials_error
 
-    if _settings.require_email_verification and not user.email_verified:
+    if not _may_sign_in(user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Email not verified. Please check your inbox.",
         )
 
     request.state.via_api_key = via_api_key
+    await bind_tenant(db, user.tenant_id)
     return user
+
+
+async def company_admin(user: User = Depends(current_user)) -> User:
+    if user.role != "admin":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only admins of your company can do this.")
+    return user
+
+
+async def server_operator(user: User = Depends(current_user)) -> User:
+    if not user.is_superuser:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only this server's operator can do this.")
+    return user
+
+
+async def interactive_admin(request: Request, user: User = Depends(company_admin)) -> User:
+    return await interactive_user(request, user)
 
 
 async def interactive_user(request: Request, user: User = Depends(current_user)) -> User:

@@ -27,8 +27,9 @@ from app.api.schemas.agents import (
 )
 from app.api.schemas.common import SearchHit, SearchRequest
 from app.api.sse import sse_response
-from app.core.db import DB
+from app.core.db import DB, bind_tenant
 from app.core.deps import current_user
+from app.data.models import Agent
 from app.data.repositories import agents as agent_repo
 from app.services import agent_chat_service, agent_service, search_service
 from app.services.errors import ServiceError
@@ -37,11 +38,19 @@ router = APIRouter(prefix="/api/agents", tags=["agents"])
 
 
 # ── public (no auth — declared before /{agent_id} to avoid route capture) ──────────
+async def _public_agent(db: AsyncSession, slug: str) -> Agent:
+    """Binds the session to the company the agent belongs to."""
+    tenant_id = await agent_repo.public_tenant(db, slug)
+    if tenant_id is not None:
+        await bind_tenant(db, tenant_id)
+        if (agent := await agent_repo.get_agent_by_slug(db, slug)) is not None:
+            return agent
+    raise ServiceError("Agent not found.", status_code=404, code="not_found")
+
+
 @router.get("/public/{slug}", response_model=PublicAgentOut)
 async def public_meta(slug: str, db: AsyncSession = DB):
-    agent = await agent_repo.get_agent_by_slug(db, slug)
-    if agent is None or agent.visibility.value != "public":
-        raise ServiceError("Agent not found.", status_code=404, code="not_found")
+    agent = await _public_agent(db, slug)
     return PublicAgentOut(
         name=agent.name,
         description=agent.description,
@@ -57,9 +66,7 @@ async def public_chat(
     x_agent_key: str | None = Header(default=None),
     db: AsyncSession = DB,
 ):
-    agent = await agent_repo.get_agent_by_slug(db, slug)
-    if agent is None:
-        raise ServiceError("Agent not found.", status_code=404, code="not_found")
+    agent = await _public_agent(db, slug)
     agent_service.verify_public_key(agent, x_agent_key)  # raises 401 on bad key
 
     if agent.default_version_id is None:
@@ -313,4 +320,4 @@ async def search_version(
     """Check what a version would retrieve for a query, without an LLM answer."""
     agent = await agent_service.get_owned_or_404(db, agent_id, user)
     version = await agent_service.get_version_or_404(db, agent, version_id)
-    return await search_service.in_agent_version(version, body)
+    return await search_service.in_agent_version(db, version, body)

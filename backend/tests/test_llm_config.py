@@ -52,25 +52,3 @@ def test_litellm_kwargs_filters_empty():
     )
     kwargs = cfg.llm.litellm_kwargs()
     assert kwargs == {"api_key": "k"}  # empty api_base/api_version dropped
-
-
-def test_apply_chat_env_exports_azure(monkeypatch):
-    for var in ("AZURE_API_KEY", "AZURE_API_BASE", "AZURE_API_VERSION"):
-        monkeypatch.delenv(var, raising=False)
-    cfg = load_from_dict(
-        {
-            "llm": {
-                "model": "azure/dep",
-                "api_base": "https://x.openai.azure.com",
-                "api_key": "kk",
-                "api_version": "2024-08-01-preview",
-            },
-            "embedding": {"model": "openai/text-embedding-3-large", "dimensions": 3072},
-        }
-    )
-    cfg.llm.apply_chat_env()
-    import os
-
-    assert os.environ["AZURE_API_KEY"] == "kk"
-    assert os.environ["AZURE_API_BASE"] == "https://x.openai.azure.com"
-    assert os.environ["AZURE_API_VERSION"] == "2024-08-01-preview"

@@ -57,6 +57,16 @@ async def get_agent_by_slug(db: AsyncSession, slug: str) -> Agent | None:
     return res.scalar_one_or_none()
 
 
+async def public_tenant(db: AsyncSession, slug: str) -> uuid.UUID | None:
+    """A public link names an agent, not a company. Works in an unscoped session."""
+    return await db.scalar(select(func.public_agent_tenant(slug)))
+
+
+async def slug_taken(db: AsyncSession, slug: str) -> bool:
+    """Also true for other companies' slugs, which a query on the table wouldn't see."""
+    return bool(await db.scalar(select(func.public_slug_taken(slug))))
+
+
 async def list_owned_agents(db: AsyncSession, owner_id: uuid.UUID) -> list[Agent]:
     res = await db.execute(
         select(Agent).where(Agent.owner_id == owner_id).order_by(Agent.updated_at.desc())
@@ -72,11 +82,6 @@ async def list_shared_agents(db: AsyncSession, user_id: uuid.UUID) -> list[Agent
         .order_by(Agent.updated_at.desc())
     )
     return list(res.scalars().all())
-
-
-async def slug_exists(db: AsyncSession, slug: str) -> bool:
-    res = await db.execute(select(Agent.id).where(Agent.public_slug == slug))
-    return res.first() is not None
 
 
 async def delete_agent(db: AsyncSession, agent: Agent) -> None:
@@ -236,21 +241,6 @@ async def exists_sha(db: AsyncSession, version_id: uuid.UUID, sha256: str) -> bo
         )
     )
     return res.first() is not None
-
-
-async def set_doc_status(
-    db: AsyncSession,
-    doc: AgentDocument,
-    status: DocStatus,
-    *,
-    chunk_count: int | None = None,
-    error: str | None = None,
-) -> None:
-    doc.status = status
-    if chunk_count is not None:
-        doc.chunk_count = chunk_count
-    doc.error = error
-    await db.flush()
 
 
 async def delete_document(db: AsyncSession, doc: AgentDocument) -> None:

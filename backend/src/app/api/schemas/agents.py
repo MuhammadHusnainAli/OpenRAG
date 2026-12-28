@@ -93,6 +93,8 @@ class AgentDocumentOut(BaseModel):
     size_bytes: int
     status: str
     chunk_count: int
+    page_count: int | None
+    flagged_chunks: int
     error: str | None = None
     created_at: dt.datetime
 

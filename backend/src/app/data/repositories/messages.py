@@ -6,6 +6,7 @@ import uuid
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.data.models import Message
 
@@ -23,6 +24,7 @@ async def add(
     token_usage: dict | None = None,
     steps: list | None = None,
     complete: bool = True,
+    grounding: dict | None = None,
 ) -> Message:
     msg = Message(
         conversation_id=conversation_id,
@@ -32,6 +34,7 @@ async def add(
         token_usage=token_usage,
         steps=steps,
         complete=complete,
+        grounding=grounding,
     )
     db.add(msg)
     await db.flush()
@@ -44,6 +47,7 @@ async def list_for_conversation(
     res = await db.execute(
         select(Message)
         .where(Message.conversation_id == conversation_id)
+        .options(selectinload(Message.feedback))
         .order_by(Message.created_at.asc())
     )
     return list(res.scalars().all())

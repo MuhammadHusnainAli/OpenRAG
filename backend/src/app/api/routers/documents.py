@@ -70,7 +70,7 @@ async def download_document(
 ):
     """The original upload, so a citation can be checked against its source."""
     conv = await session_service.get_owned_or_404(db, session_id, user)
-    return file_response(await document_service.get(db, conv, document_id, user))
+    return file_response(await document_service.get_cited(db, conv, document_id, user))
 
 
 @router.post("/{session_id}/search", response_model=list[SearchHit])
@@ -82,4 +82,4 @@ async def search(
 ):
     """Retrieve matching passages directly, without an LLM answer."""
     conv = await session_service.get_owned_or_404(db, session_id, user)
-    return await search_service.in_conversation(conv, body)
+    return await search_service.in_conversation(db, conv, body)

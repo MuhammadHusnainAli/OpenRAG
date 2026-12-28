@@ -115,6 +115,7 @@ function Resend({ email }: { email: string }) {
 }
 
 export function RegisterPage() {
+  const invite = useSearchParams()[0].get("invite");
   const config = useConfig().data;
   const navigate = useNavigate();
   const [name, setName] = useState("");
@@ -122,7 +123,7 @@ export function RegisterPage() {
   const [password, setPassword] = useState("");
   const [sent, setSent] = useState(false);
   const { busy, error, submit } = useSubmit(async () => {
-    await api("POST", "/api/auth/register", { email, password, display_name: name.trim() || null });
+    await api("POST", "/api/auth/register", { email, password, display_name: name.trim() || null, invite_token: invite });
     if (config?.email_verification !== false) return setSent(true);
     await api("POST", "/api/auth/login", { email, password });
     await queryClient.invalidateQueries({ queryKey: ["me"] });
@@ -136,10 +137,11 @@ export function RegisterPage() {
     );
   }
   return (
-    <Frame title="Create your account" footer={<>Already have one? <Link to="/login">Sign in</Link></>}>
+    <Frame title={invite ? "Join your company" : "Create your account"} footer={<>Already have one? <Link to="/login">Sign in</Link></>}>
       <Providers />
       <form onSubmit={submit}>
         {error != null && <Notice>{errorText(error)}</Notice>}
+        {invite && <p className="muted">Use the email address the invitation was sent to.</p>}
         <TextField label="Name" autoComplete="name" maxLength={120} autoFocus value={name} onChange={(e) => setName(e.target.value)} />
         <TextField label="Email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         <TextField label="Password" type="password" autoComplete="new-password" required minLength={MIN_PASSWORD} maxLength={128}

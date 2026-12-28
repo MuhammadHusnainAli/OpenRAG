@@ -1,11 +1,17 @@
 export type Status = "pending" | "processing" | "ready" | "failed";
 
+export type Role = "admin" | "member";
+
 export interface User {
   id: string;
   email: string;
   display_name: string | null;
   avatar_url: string | null;
   email_verified: boolean;
+  role: Role;
+  company: string;
+  /** Operates the server: sees counts for every company. */
+  is_superuser: boolean;
   created_at: string;
 }
 export interface Config {
@@ -39,6 +45,12 @@ export interface Step {
   status: "running" | "done" | "failed";
   detail?: string;
 }
+/** How well the cited passages back an answer. */
+export interface Grounding {
+  status: "supported" | "partial" | "unsupported" | "unchecked" | "uncited";
+  note: string;
+}
+export interface Rating { rating: 1 | -1; comment: string | null }
 export interface Message {
   id: string;
   role: "user" | "assistant";
@@ -46,6 +58,8 @@ export interface Message {
   citations: Citation[] | null;
   steps: Step[] | null;
   complete: boolean;
+  grounding: Grounding | null;
+  feedback: Rating | null;
   created_at: string;
 }
 export interface SessionDetail extends Session { messages: Message[] }
@@ -56,6 +70,9 @@ export interface Doc {
   size_bytes: number;
   status: Status;
   chunk_count: number;
+  page_count: number | null;
+  /** Passages that try to give the AI orders. */
+  flagged_chunks: number;
   error: string | null;
   created_at: string;
 }
@@ -109,4 +126,84 @@ export interface ApiKey {
   last_used_at: string | null;
   expires_at: string | null;
   created_at: string;
+}
+
+/* library */
+export interface LibraryDoc extends Doc { user_id: string; origin: "upload" | "correction" }
+export interface LibraryPage { items: LibraryDoc[]; next_cursor: string | null }
+export interface Totals {
+  group: string | null;
+  documents: number;
+  pages: number;
+  without_pages: number;
+  passages: number;
+  size_bytes: number;
+}
+export interface DocFilter {
+  name: string;
+  file_type: string;
+  uploaded_from: string;
+  uploaded_to: string;
+  status: string;
+  mine: boolean;
+}
+
+/* admin */
+export interface Overview {
+  company: string;
+  library: Totals;
+  chats: Totals;
+  agents: Totals;
+  by_type: Totals[];
+  by_month: Totals[];
+  by_status: Totals[];
+  members: number;
+  questions_30d: number;
+  helpful_30d: number;
+  not_helpful_30d: number;
+  guardrails_30d: number;
+}
+export interface Member {
+  id: string;
+  email: string;
+  display_name: string | null;
+  role: Role;
+  is_active: boolean;
+  last_login_at: string | null;
+  created_at: string;
+}
+export interface Invite { id: string; email: string; role: Role; expires_at: string }
+export interface CompanySettings {
+  name: string;
+  block_prompt_attacks: boolean;
+  mask_personal_data: boolean;
+  check_answers: boolean;
+}
+export interface FeedbackItem extends Rating {
+  id: string;
+  user: string;
+  question: string | null;
+  answer: string;
+  from_agent: boolean;
+  correction_id: string | null;
+  created_at: string;
+}
+export interface GuardrailEvent {
+  id: string;
+  kind: string;
+  detail: string;
+  user: string | null;
+  created_at: string;
+}
+export interface Company {
+  id: string;
+  name: string;
+  created_at: string;
+  members: number;
+  documents: number;
+  pages: number;
+  chunks: number;
+  bytes: number;
+  waiting: number;
+  failed: number;
 }

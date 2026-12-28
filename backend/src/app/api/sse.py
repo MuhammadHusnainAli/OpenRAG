@@ -16,10 +16,11 @@ def _frame(ev: dict) -> str:
         payload: dict = {"token": ev["data"]}
     elif ev["type"] == "step":
         payload = {"step": {k: v for k, v in ev.items() if k != "type"}}
+    elif ev["type"] == "answer":        # text complete, now being checked
+        payload = {"citations": ev["citations"]}
     elif ev["type"] == "done":
-        payload = {"done": True, "citations": ev["citations"]}
-        if ev.get("conversation_id"):
-            payload["conversation_id"] = ev["conversation_id"]
+        payload = {"done": True, "citations": ev["citations"], "grounding": ev["grounding"]}
+        payload |= {k: ev[k] for k in ("conversation_id", "message_id") if ev.get(k)}
     else:
         payload = {"error": ev["data"]}
     return f"data: {json.dumps(payload)}\n\n"

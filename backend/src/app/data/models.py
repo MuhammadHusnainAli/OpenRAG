@@ -11,12 +11,15 @@ import uuid
 
 from sqlalchemy import (
     Boolean,
+    Computed,
     DateTime,
     ForeignKey,
     Integer,
+    SmallInteger,
     String,
     Text,
     func,
+    text,
 )
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -78,6 +81,48 @@ _agent_version_status = SAEnum(
 )
 
 
+def _tenant_id() -> Mapped[uuid.UUID]:
+    """Filled in by Postgres from the transaction's tenant, see ``core/db.py``."""
+    return mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), server_default=text("app_tenant()")
+    )
+
+
+def _file_type() -> Mapped[str | None]:
+    return mapped_column(
+        Text, Computed("lower(substring(filename from '\\.([^.]+)$'))", persisted=True)
+    )
+
+
+class Tenant(Base):
+    """A company: its members share a library, and nobody else sees its data."""
+
+    __tablename__ = "tenants"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(150))
+    block_prompt_attacks: Mapped[bool] = mapped_column(Boolean, default=True)
+    mask_personal_data: Mapped[bool] = mapped_column(Boolean, default=False)
+    check_answers: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class TenantInvite(Base):
+    __tablename__ = "tenant_invites"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = _tenant_id()
+    email: Mapped[str] = mapped_column(String(320))
+    role: Mapped[str] = mapped_column(String(20), default="member")
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -88,7 +133,9 @@ class User(Base):
     display_name: Mapped[str | None] = mapped_column(String(120))
     avatar_url: Mapped[str | None] = mapped_column(String(500))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    is_superuser: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_superuser: Mapped[bool] = mapped_column(Boolean, default=False)  # operates the server
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    role: Mapped[str] = mapped_column(String(20), default="member")     # admin | member
     last_login_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -97,12 +144,17 @@ class User(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
+    tenant: Mapped[Tenant] = relationship(lazy="joined", innerjoin=True)
     accounts: Mapped[list[OAuthAccount]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
     conversations: Mapped[list[Conversation]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+
+    @property
+    def company(self) -> str:
+        return self.tenant.name
 
 
 class OAuthAccount(Base):
@@ -126,6 +178,7 @@ class Conversation(Base):
     __tablename__ = "conversations"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = _tenant_id()
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
@@ -152,7 +205,8 @@ class Document(Base):
     __tablename__ = "documents"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
-    conversation_id: Mapped[uuid.UUID] = mapped_column(
+    tenant_id: Mapped[uuid.UUID] = _tenant_id()
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("conversations.id", ondelete="CASCADE"), index=True
     )
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -164,19 +218,27 @@ class Document(Base):
     sha256: Mapped[str] = mapped_column(String(64), index=True)
     status: Mapped[DocStatus] = mapped_column(_doc_status, default=DocStatus.pending)
     chunk_count: Mapped[int] = mapped_column(Integer, default=0)
+    page_count: Mapped[int | None] = mapped_column(Integer)
+    flagged_chunks: Mapped[int] = mapped_column(Integer, default=0)
+    file_type: Mapped[str | None] = _file_type()
+    origin: Mapped[str] = mapped_column(String(20), default="upload")   # upload | correction
+    stalls: Mapped[int] = mapped_column(Integer, default=0)
+    queued_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     error: Mapped[str | None] = mapped_column(Text)
     storage_path: Mapped[str] = mapped_column(String(500))
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
 
-    conversation: Mapped[Conversation] = relationship(back_populates="documents")
+    # None: the document is in the company library
+    conversation: Mapped[Conversation | None] = relationship(back_populates="documents")
 
 
 class Message(Base):
     __tablename__ = "messages"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = _tenant_id()
     conversation_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("conversations.id", ondelete="CASCADE"), index=True
     )
@@ -186,11 +248,45 @@ class Message(Base):
     token_usage: Mapped[dict | None] = mapped_column(JSONB)
     steps: Mapped[list | None] = mapped_column(JSONB)
     complete: Mapped[bool] = mapped_column(default=True)
+    grounding: Mapped[dict | None] = mapped_column(JSONB)
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
 
     conversation: Mapped[Conversation] = relationship(back_populates="messages")
+    feedback: Mapped[MessageFeedback | None] = relationship(viewonly=True, lazy="raise")
+
+
+class MessageFeedback(Base):
+    __tablename__ = "message_feedback"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = _tenant_id()
+    message_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), unique=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    rating: Mapped[int] = mapped_column(SmallInteger)      # 1 | -1
+    comment: Mapped[str | None] = mapped_column(Text)
+    correction_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class GuardrailEvent(Base):
+    __tablename__ = "guardrail_events"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = _tenant_id()
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    kind: Mapped[str] = mapped_column(String(40))
+    detail: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class RefreshToken(Base):
@@ -273,6 +369,7 @@ class Agent(Base):
     __tablename__ = "agents"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = _tenant_id()
     owner_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
@@ -306,6 +403,7 @@ class AgentVersion(Base):
     __tablename__ = "agent_versions"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = _tenant_id()
     agent_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("agents.id", ondelete="CASCADE"), index=True
     )
@@ -332,6 +430,7 @@ class AgentDocument(Base):
     __tablename__ = "agent_documents"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = _tenant_id()
     agent_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("agents.id", ondelete="CASCADE"), index=True
     )
@@ -345,6 +444,9 @@ class AgentDocument(Base):
     sha256: Mapped[str] = mapped_column(String(64))
     status: Mapped[DocStatus] = mapped_column(_doc_status, default=DocStatus.pending)
     chunk_count: Mapped[int] = mapped_column(Integer, default=0)
+    page_count: Mapped[int | None] = mapped_column(Integer)
+    flagged_chunks: Mapped[int] = mapped_column(Integer, default=0)
+    file_type: Mapped[str | None] = _file_type()
     error: Mapped[str | None] = mapped_column(Text)
     storage_path: Mapped[str] = mapped_column(String(500))
     created_at: Mapped[dt.datetime] = mapped_column(
@@ -357,6 +459,7 @@ class AgentDocument(Base):
 class AgentAccess(Base):
     __tablename__ = "agent_access"
 
+    tenant_id: Mapped[uuid.UUID] = _tenant_id()
     agent_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True
     )

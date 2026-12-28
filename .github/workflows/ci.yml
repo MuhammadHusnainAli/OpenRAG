@@ -66,8 +66,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Start it the way users do
         run: APP_ENV=production ./start.sh
-      - run: curl --fail --silent --show-error http://localhost:3000/api/health/ready
-      - run: curl --fail --silent --show-error http://localhost:3000/agents
+      - run: curl --fail --silent --show-error http://localhost:5000/api/health/ready
+      - run: curl --fail --silent --show-error http://localhost:5000/agents
       - name: Logs on failure
         if: failure()
         run: docker compose logs --tail 200

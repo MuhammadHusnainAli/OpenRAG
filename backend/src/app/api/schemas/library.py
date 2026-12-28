@@ -1,0 +1,165 @@
+"""Library, feedback and admin schemas."""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from typing import Annotated, Literal
+
+from fastapi import Depends, Query
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+from app.api.schemas.common import DocumentOut, SafeStr
+from app.data.catalog import DocumentFilter
+from app.data.models import DocStatus
+
+Role = Literal["admin", "member"]
+
+
+def document_filter(
+    name: SafeStr | None = Query(default=None, max_length=200),
+    file_type: str | None = Query(default=None, max_length=10),
+    uploaded_from: dt.date | None = None,
+    uploaded_to: dt.date | None = None,
+    mine: bool = False,
+    status: DocStatus | None = None,
+) -> DocumentFilter:
+    return DocumentFilter(name, file_type, uploaded_from, uploaded_to, mine, status)
+
+
+FilterQuery = Annotated[DocumentFilter, Depends(document_filter)]
+
+
+class LibraryDocumentOut(DocumentOut):
+    user_id: uuid.UUID
+    origin: Literal["upload", "correction"]
+
+
+class LibraryUploadOut(LibraryDocumentOut):
+    duplicate: bool         # the library already had this file; nothing was added
+
+
+class LibraryPageOut(BaseModel):
+    items: list[LibraryDocumentOut]
+    next_cursor: str | None
+
+
+class TotalsOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    group: str | None
+    documents: int
+    pages: int
+    without_pages: int
+    passages: int
+    size_bytes: int
+
+
+class RetriedOut(BaseModel):
+    documents: int
+
+
+class FeedbackRequest(BaseModel):
+    rating: Literal[-1, 1]
+    comment: SafeStr | None = Field(default=None, max_length=2000)
+
+
+#  admin
+class OverviewOut(BaseModel):
+    company: str
+    library: TotalsOut
+    chats: TotalsOut
+    agents: TotalsOut
+    by_type: list[TotalsOut]
+    by_month: list[TotalsOut]
+    by_status: list[TotalsOut]
+    members: int
+    questions_30d: int
+    helpful_30d: int
+    not_helpful_30d: int
+    guardrails_30d: int
+
+
+class MemberOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    email: str
+    display_name: str | None
+    role: Role
+    is_active: bool
+    last_login_at: dt.datetime | None
+    created_at: dt.datetime
+
+
+class UpdateMemberRequest(BaseModel):
+    role: Role | None = None
+    is_active: bool | None = None
+
+
+class InviteRequest(BaseModel):
+    email: EmailStr
+    role: Role = "member"
+
+
+class InviteOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    email: str
+    role: Role
+    expires_at: dt.datetime
+
+
+class InviteCreatedOut(InviteOut):
+    link: str               # only ever returned here
+
+
+class SettingsOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    name: str
+    block_prompt_attacks: bool
+    mask_personal_data: bool
+    check_answers: bool
+
+
+class UpdateSettingsRequest(BaseModel):
+    name: SafeStr | None = Field(default=None, min_length=1, max_length=150)
+    block_prompt_attacks: bool | None = None
+    mask_personal_data: bool | None = None
+    check_answers: bool | None = None
+
+
+class FeedbackItemOut(BaseModel):
+    id: uuid.UUID
+    rating: Literal[-1, 1]
+    comment: str | None
+    user: str
+    question: str | None
+    answer: str
+    from_agent: bool        # a custom agent answered; it doesn't read the library
+    correction_id: uuid.UUID | None
+    created_at: dt.datetime
+
+
+class CorrectionRequest(BaseModel):
+    answer: SafeStr = Field(min_length=1, max_length=20000)
+
+
+class GuardrailEventOut(BaseModel):
+    id: uuid.UUID
+    kind: str
+    detail: str
+    user: str | None
+    created_at: dt.datetime
+
+
+class CompanyOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    name: str
+    created_at: dt.datetime
+    members: int
+    documents: int
+    pages: int
+    chunks: int
+    bytes: int
+    waiting: int
+    failed: int

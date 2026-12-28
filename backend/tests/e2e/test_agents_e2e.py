@@ -5,8 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.services import ingestion
-from tests._support import upload_file
+from tests._support import ingest_agent, upload_file
 
 pytestmark = pytest.mark.e2e
 
@@ -16,7 +15,7 @@ async def _make_live_agent(c):
     aid = (await c.post("/api/agents", json={"name": "Helper", "description": "d"})).json()["id"]
 
     kdoc = (await c.post(f"/api/agents/{aid}/knowledge", files=upload_file())).json()
-    await ingestion._ingest_agent(kdoc["id"])
+    await ingest_agent(kdoc["id"])
 
     await c.patch(f"/api/agents/{aid}/draft", json={"system_prompt": "You are helpful."})
 
@@ -58,7 +57,7 @@ async def test_versioning_creates_v2_and_updates_default(make_user):
     assert r.status_code == 409
     docs = (await c.get(f"/api/agents/{aid}/versions/{draft['id']}/knowledge")).json()
     assert len(docs) == 1
-    await ingestion._ingest_agent(docs[0]["id"])
+    await ingest_agent(docs[0]["id"])
     await c.patch(f"/api/agents/{aid}/draft", json={"system_prompt": "v2 prompt"})
     r = await c.post(f"/api/agents/{aid}/deploy", json={"mode": "live"})
     assert r.json()["version_number"] == 2
@@ -97,7 +96,7 @@ async def test_public_sharing_with_key(make_user, client):
 
 async def test_restricted_access_control(make_user):
     owner, _ = await make_user()
-    other, other_email = await make_user()
+    other, other_email = await make_user(colleague_of=owner)
     aid = await _make_live_agent(owner)
 
     await owner.patch(f"/api/agents/{aid}/sharing", json={"visibility": "restricted"})

@@ -12,6 +12,7 @@ they need from here so the same fixtures back both suites.
 
 from __future__ import annotations
 
+import os
 import uuid
 
 import pytest
@@ -19,14 +20,43 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from qdrant_client import models
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.config import get_llm_config
-from app.core.db import session_scope
 from app.main import app
 from app.rag.qdrant import ensure_collection
+from app.services import ingestion
 
 PASSWORD = "averylongpassword1"
 BASE_URL = "http://test"
+
+# The database owner, whom row-level security doesn't apply to. The app itself never
+# connects like this; tests use it to reset data and to look behind the scenes.
+owner_engine = create_async_engine(
+    os.environ.get("OWNER_DATABASE_URL", os.environ["DATABASE_URL"]), poolclass=NullPool
+)
+
+
+async def as_owner(sql: str, **params) -> list:
+    async with owner_engine.begin() as db:
+        result = await db.execute(text(sql), params)
+        return list(result.all()) if result.returns_rows else []
+
+
+async def ingest(document_id: str, *, can_retry: bool = False) -> None:
+    """What the worker does with a chat or library document."""
+    [(tenant,)] = await as_owner("SELECT tenant_id FROM documents WHERE id = :i", i=document_id)
+    await ingestion._process(
+        ingestion._DOCUMENT, document_id, str(tenant), can_retry=can_retry
+    )
+
+
+async def ingest_agent(document_id: str) -> None:
+    [(tenant,)] = await as_owner(
+        "SELECT tenant_id FROM agent_documents WHERE id = :i", i=document_id
+    )
+    await ingestion._process(ingestion._AGENT, document_id, str(tenant), can_retry=False)
 
 
 def _new_transport() -> ASGITransport:
@@ -43,14 +73,7 @@ async def _prepare_collection():
 async def _clean_db():
     """Truncate user-owned data + ephemeral tables between tests (FK CASCADE
     clears agents/conversations/documents/messages/tokens)."""
-    async with session_scope() as db:
-        await db.execute(
-            text(
-                "TRUNCATE users, login_attempts, rate_limit_counters "
-                "RESTART IDENTITY CASCADE"
-            )
-        )
-        await db.commit()
+    await as_owner("TRUNCATE tenants, login_attempts, rate_limit_counters CASCADE")
     yield
 
 
@@ -76,11 +99,9 @@ def _mock_models(monkeypatch):
 
     async def fake_stream(**_kwargs):
         yield {"type": "token", "data": "Test answer."}
-        yield {
-            "type": "done",
-            "citations": [],
-            "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
-        }
+        usage = {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}
+        yield {"type": "answer", "citations": [], "usage": usage}
+        yield {"type": "done", "citations": [], "grounding": None, "usage": usage}
 
     monkeypatch.setattr("app.services.chat_service.stream_agent", fake_stream)
     monkeypatch.setattr("app.services.agent_chat_service.stream_agent", fake_stream)
@@ -94,18 +115,23 @@ async def client():
 
 @pytest_asyncio.fixture
 async def make_user():
-    """Factory → a fresh authenticated AsyncClient + its email (cookies stick)."""
+    """Factory → a fresh authenticated AsyncClient + its email (cookies stick).
+
+    Everyone starts a company of their own; ``colleague_of`` joins that client's."""
     clients: list[AsyncClient] = []
 
-    async def _make() -> tuple[AsyncClient, str]:
+    async def _make(colleague_of: AsyncClient | None = None) -> tuple[AsyncClient, str]:
+        await as_owner("DELETE FROM rate_limit_counters")   # all from one address
         c = AsyncClient(transport=_new_transport(), base_url=BASE_URL)
         clients.append(c)
         email = f"u{uuid.uuid4().hex[:10]}@example.com"
-        await c.post(
-            "/api/auth/register",
-            json={"email": email, "password": PASSWORD, "display_name": "User"},
-        )
-        await c.post("/api/auth/login", json={"email": email, "password": PASSWORD})
+        body = {"email": email, "password": PASSWORD, "display_name": "User"}
+        if colleague_of is not None:
+            r = await colleague_of.post("/api/admin/invites", json={"email": email})
+            body["invite_token"] = r.json()["link"].split("invite=")[1]
+        for path in ("register", "login"):
+            r = await c.post(f"/api/auth/{path}", json=body)
+            assert r.is_success, r.text
         return c, email
 
     yield _make
@@ -114,16 +140,13 @@ async def make_user():
 
 
 async def set_tokens_used(email: str, tokens: int) -> None:
-    async with session_scope() as db:
-        await db.execute(
-            text(
-                "INSERT INTO token_usage_daily (user_id, usage_date, tokens_used) "
-                "SELECT id, CURRENT_DATE, :t FROM users WHERE email = :e "
-                "ON CONFLICT (user_id, usage_date) DO UPDATE SET tokens_used = :t"
-            ),
-            {"t": tokens, "e": email},
-        )
-        await db.commit()
+    await as_owner(
+        "INSERT INTO token_usage_daily (user_id, usage_date, tokens_used) "
+        "SELECT id, CURRENT_DATE, :t FROM users WHERE email = :e "
+        "ON CONFLICT (user_id, usage_date) DO UPDATE SET tokens_used = :t",
+        t=tokens,
+        e=email,
+    )
 
 
 def upload_file(name: str = "doc.txt", body: bytes = b"The capital of France is Paris."):

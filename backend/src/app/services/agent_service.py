@@ -30,10 +30,12 @@ from app.data.models import (
     User,
 )
 from app.data.repositories import agents as agent_repo
+from app.data.repositories import documents as doc_repo
 from app.data.repositories import users as user_repo
-from app.rag.qdrant import delete_by_agent, delete_by_agent_document
+from app.rag.qdrant import delete_by_agent, delete_by_document
 from app.services.document_service import QUEUE_UNAVAILABLE
 from app.services.errors import Conflict, NotFound, ServiceError, UploadError
+from app.services.ingestion import INGEST_AGENT_TASK
 from app.utils.files import (
     UploadRejected,
     copy_agent_file,
@@ -43,12 +45,11 @@ from app.utils.files import (
 )
 
 _settings = get_settings()
-INGEST_AGENT_TASK = "app.services.ingestion.ingest_agent_document"
 
 
 async def _enqueue(db: AsyncSession, doc: AgentDocument) -> None:
-    if not await enqueue(INGEST_AGENT_TASK, str(doc.id)):
-        await agent_repo.set_doc_status(db, doc, DocStatus.failed, error=QUEUE_UNAVAILABLE)
+    if not await enqueue(INGEST_AGENT_TASK, str(doc.id), str(doc.tenant_id)):
+        doc_repo.set_status(doc, DocStatus.failed, error=QUEUE_UNAVAILABLE)
         await db.commit()
 
 
@@ -95,9 +96,9 @@ async def update_agent(
 
 
 async def delete_agent(db: AsyncSession, agent: Agent) -> None:
-    agent_id = agent.id
+    agent_id, tenant_id = agent.id, agent.tenant_id
     await agent_repo.delete_agent(db, agent)       # cascades versions/docs/access in PG
-    await delete_by_agent(str(agent_id))           # all vectors across versions
+    await delete_by_agent(tenant_id, agent_id)           # all vectors across versions
     remove_agent_dir(agent_id)                     # all blobs
 
 
@@ -230,10 +231,10 @@ async def delete_knowledge(db: AsyncSession, agent: Agent, document_id: str) -> 
     if version is None or version.status != AgentVersionStatus.draft:
         raise Conflict("Knowledge can only be edited on the draft version.")
 
-    version_id, doc_id, path = str(doc.version_id), str(doc.id), doc.storage_path
+    path = doc.storage_path
     await agent_repo.delete_document(db, doc)
     await db.flush()
-    await delete_by_agent_document(version_id, doc_id)
+    await delete_by_document(doc.tenant_id, doc.id)
 
     safe_unlink(path)
 
@@ -241,7 +242,7 @@ async def delete_knowledge(db: AsyncSession, agent: Agent, document_id: str) -> 
 async def reindex_knowledge(db: AsyncSession, agent: Agent, document_id: str) -> AgentDocument:
     """Re-run ingestion. Allowed on published versions too: same file, same content."""
     doc = await get_knowledge_or_404(db, agent, document_id)
-    await agent_repo.set_doc_status(db, doc, DocStatus.pending)
+    doc_repo.set_status(doc, DocStatus.pending)
     await db.commit()
     await _enqueue(db, doc)
     return doc
@@ -341,7 +342,7 @@ async def configure_sharing(
 async def _unique_slug(db: AsyncSession) -> str:
     for _ in range(10):
         slug = secrets.token_urlsafe(8).replace("_", "").replace("-", "")[:12].lower()
-        if slug and not await agent_repo.slug_exists(db, slug):
+        if slug and not await agent_repo.slug_taken(db, slug):
             return slug
     raise ServiceError("Could not allocate a public slug.", status_code=500)
 
@@ -349,7 +350,7 @@ async def _unique_slug(db: AsyncSession) -> str:
 async def grant_access(db: AsyncSession, agent: Agent, email: str) -> None:
     user = await user_repo.get_by_email(db, email.strip().lower())
     if user is None:
-        raise NotFound("No user with that email.")
+        raise NotFound("Nobody in your company has that email address.")
     await agent_repo.grant_access(db, agent.id, user.id)
 
 

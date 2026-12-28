@@ -45,8 +45,7 @@ async def rename(db: AsyncSession, conversation_id: str, user: User, title: str)
 
 async def delete(db: AsyncSession, conversation_id: str, user: User) -> None:
     conv = await get_owned_or_404(db, conversation_id, user)
-    session_id = str(conv.id)
     conv_id = conv.id
     await conv_repo.delete(db, conv)             # cascades docs + messages in PG
-    await delete_by_session(str(user.id), session_id)  # remove vectors in Qdrant
+    await delete_by_session(conv.tenant_id, conv.id)  # remove vectors in Qdrant
     remove_chat_dir(user.id, conv_id)            # remove blobs from the volume

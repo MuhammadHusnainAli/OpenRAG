@@ -7,6 +7,7 @@ under a server-generated key outside any web root (defeats path traversal).
 Blobs are isolated on the mounted volume:
     conversations : {upload_dir}/{user_id}/{conversation_id}/{document_id}{ext}
     agents        : {upload_dir}/agents/{agent_id}/{version_id}/{document_id}{ext}
+    library       : {upload_dir}/library/{tenant_id}/{00..ff}/{document_id}{ext}
 """
 
 from __future__ import annotations
@@ -142,3 +143,36 @@ def copy_agent_file(
 
 def remove_agent_dir(agent_id: uuid.UUID) -> None:
     shutil.rmtree(_agent_dir(agent_id), ignore_errors=True)
+
+
+# ── library uploads ───────────────────────────────────────────────────────────────
+def _library_dir(tenant_id: uuid.UUID) -> str:
+    # 256 folders: a single one with millions of files is slow to work with
+    return os.path.join(_settings.upload_dir, "library", str(tenant_id), uuid.uuid4().hex[:2])
+
+
+async def validate_and_store_library(file: UploadFile, tenant_id: uuid.UUID) -> dict:
+    return await _stream_to(file, _library_dir(tenant_id))
+
+
+async def store_local_file(path: str, tenant_id: uuid.UUID) -> dict:
+    """The same checks for a file already on this machine (command-line import)."""
+    with open(path, "rb") as source:
+        upload = UploadFile(source, filename=os.path.basename(path))
+        return await validate_and_store_library(upload, tenant_id)
+
+
+def store_text(text: str, filename: str, tenant_id: uuid.UUID) -> dict:
+    data = text.encode()
+    dest_dir = _library_dir(tenant_id)
+    os.makedirs(dest_dir, exist_ok=True)
+    storage_path = os.path.join(dest_dir, f"{uuid.uuid4()}.md")
+    with open(storage_path, "wb") as out:
+        out.write(data)
+    return {
+        "filename": _display_name(f"{filename}.md", ".md"),
+        "content_type": "text/markdown",
+        "size_bytes": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "storage_path": storage_path,
+    }

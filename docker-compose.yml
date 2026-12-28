@@ -9,12 +9,14 @@ name: openrag
 x-backend-env: &backend-env
   APP_ENV: ${APP_ENV:-development}
   SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
-  FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-${PUBLIC_URL:-http://localhost:${WEB_PORT:-3000}}}
-  DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:?set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB in .env}
+  FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-${PUBLIC_URL:-http://localhost:${WEB_PORT:-5000}}}
+  # not the owner of the database: this login is subject to row-level security
+  DATABASE_URL: postgresql+asyncpg://openrag_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB in .env}
   RABBITMQ_URL: amqp://${RABBITMQ_USER:?set RABBITMQ_USER in .env}:${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in .env}@rabbitmq:5672//
   QDRANT_URL: http://qdrant:6333
   QDRANT_API_KEY: ${QDRANT_API_KEY:?set QDRANT_API_KEY in .env}
   QDRANT_COLLECTION: ${QDRANT_COLLECTION:-documents}
+  QDRANT_SHARDS: ${QDRANT_SHARDS:-1}
   COOKIE_SECURE: ${COOKIE_SECURE:-false}     # set true in production (HTTPS)
   # LLM/embedding model config lives in src/app/config/llm.yml; it reads these:
   LLM_MODEL: ${LLM_MODEL:-openai/gpt-4o}
@@ -42,6 +44,10 @@ x-backend-env: &backend-env
   RATE_LIMIT_CHAT: ${RATE_LIMIT_CHAT:-20/minute}
   RATE_LIMIT_SEARCH: ${RATE_LIMIT_SEARCH:-60/minute}
   RATE_LIMIT_UPLOAD: ${RATE_LIMIT_UPLOAD:-30/hour}
+  RATE_LIMIT_LIBRARY: ${RATE_LIMIT_LIBRARY:-1200/minute}
+  RATE_LIMIT_MCP: ${RATE_LIMIT_MCP:-120/minute}
+  BULK_MAX_IN_FLIGHT: ${BULK_MAX_IN_FLIGHT:-200}
+  GUARDRAIL_MODEL: ${GUARDRAIL_MODEL:-}
   MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
   MAX_FILES_PER_SESSION: ${MAX_FILES_PER_SESSION:-50}
   MAX_SESSION_TOTAL_MB: ${MAX_SESSION_TOTAL_MB:-1024}
@@ -52,7 +58,7 @@ x-backend-env: &backend-env
   MICROSOFT_TENANT: ${MICROSOFT_TENANT:-common}
   GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
   GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
-  OAUTH_REDIRECT_BASE: ${OAUTH_REDIRECT_BASE:-${PUBLIC_URL:-http://localhost:${WEB_PORT:-3000}}/api/auth}
+  OAUTH_REDIRECT_BASE: ${OAUTH_REDIRECT_BASE:-${PUBLIC_URL:-http://localhost:${WEB_PORT:-5000}}/api/auth}
   SMTP_HOST: ${SMTP_HOST:-}
   SMTP_PORT: ${SMTP_PORT:-587}
   SMTP_USER: ${SMTP_USER:-}
@@ -73,7 +79,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql   # PG 18+ images refuse to start with .../data mounted
     ports:
-      - "127.0.0.1:10005:5432"   # local access only; never expose publicly
+      - "127.0.0.1:${POSTGRES_PORT:-5002}:5432"   # local access only; never expose publicly
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
@@ -93,6 +99,7 @@ services:
       PGUSER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
       PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       PGDATABASE: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
     volumes:
       - ./backend/db/db.sql:/schema/db.sql:ro
     depends_on:
@@ -111,8 +118,8 @@ services:
     volumes:
       - rabbitmqdata:/var/lib/rabbitmq
     ports:
-      - "127.0.0.1:10006:5672"
-      - "127.0.0.1:15672:15672"   # management UI (http://localhost:15672)
+      - "127.0.0.1:${RABBITMQ_PORT:-5004}:5672"
+      - "127.0.0.1:${RABBITMQ_UI_PORT:-5005}:15672"   # management UI
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
@@ -128,7 +135,7 @@ services:
     volumes:
       - qdrantdata:/qdrant/storage
     ports:
-      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:${QDRANT_PORT:-5003}:6333"
     # The qdrant image ships no shell/curl, so we rely on the app's own
     # ensure_collection() retry at startup rather than a container healthcheck.
     networks: [data]
@@ -142,7 +149,7 @@ services:
     volumes:
       - uploads:/data/uploads
     ports:
-      - "127.0.0.1:8000:8000"   # local access (docs, scripts); users go through `frontend`
+      - "127.0.0.1:${API_PORT:-5001}:8000"   # local access (docs, scripts); users go through `frontend`
     depends_on:
       postgres:   { condition: service_healthy }
       db-init:    { condition: service_completed_successfully }
@@ -173,7 +180,26 @@ services:
     restart: unless-stopped
     networks: [data, edge]       # edge: embeddings are computed by an external provider
 
-  # Schedules periodic housekeeping (hourly pruning of expired tokens/counters).
+  # Library documents only, so a large import never delays an upload in a chat. For a
+  # big one, raise BULK_CONCURRENCY or run more: docker compose up -d --scale bulk-worker=4
+  bulk-worker:
+    image: openrag-backend
+    pull_policy: never
+    environment: *backend-env
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      postgres:   { condition: service_healthy }
+      db-init:    { condition: service_completed_successfully }
+      rabbitmq:   { condition: service_healthy }
+      qdrant:     { condition: service_started }
+    command: ["celery", "-A", "app.worker.celery_app", "worker", "--loglevel=info", "--queues=bulk", "--concurrency=${BULK_CONCURRENCY:-4}"]
+    stop_grace_period: 60s
+    restart: unless-stopped
+    networks: [data, edge]
+
+  # Hands waiting library documents to bulk-worker every 10 seconds, and prunes expired
+  # tokens and counters every hour.
   # Run exactly one.
   beat:
     image: openrag-backend
@@ -186,13 +212,13 @@ services:
     restart: unless-stopped
     networks: [data]
 
-  # The only service reachable from outside: serves the UI, proxies /api.
+  # The only service reachable from outside: serves the UI, proxies /api and /mcp.
   frontend:
     build: ./frontend
     environment:
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
     ports:
-      - "${WEB_PORT:-3000}:8080"
+      - "${WEB_PORT:-5000}:8080"
     depends_on:
       backend:    { condition: service_healthy }
     healthcheck:

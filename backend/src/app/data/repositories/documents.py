@@ -7,7 +7,7 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.data.models import DocStatus, Document
+from app.data.models import AgentDocument, DocStatus, Document
 
 
 async def create(
@@ -89,16 +89,11 @@ async def exists_sha(db: AsyncSession, conversation_id: uuid.UUID, sha256: str) 
     return res.first() is not None
 
 
-async def set_status(
-    db: AsyncSession,
-    doc: Document,
-    status: DocStatus,
-    *,
-    chunk_count: int | None = None,
-    error: str | None = None,
+def set_status(
+    doc: Document | AgentDocument, status: DocStatus, *, error: str | None = None, **values
 ) -> None:
+    """Values that aren't given keep what they had."""
     doc.status = status
-    if chunk_count is not None:
-        doc.chunk_count = chunk_count
     doc.error = error
-    await db.flush()
+    for key, value in values.items():
+        setattr(doc, key, value)

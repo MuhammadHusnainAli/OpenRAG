@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.services import ingestion
-from tests._support import upload_file
+from tests._support import ingest, upload_file
 
 pytestmark = pytest.mark.e2e
 
@@ -38,7 +37,7 @@ async def test_upload_then_ingest_marks_ready(make_user):
     assert r.json()["status"] == "pending"
 
     # run the ingestion coroutine directly (stands in for the Celery worker)
-    await ingestion._ingest(doc_id)
+    await ingest(doc_id)
 
     r = await c.get(f"/api/sessions/{sid}/documents")
     docs = r.json()

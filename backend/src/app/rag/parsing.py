@@ -419,6 +419,20 @@ _PARSERS = {
 }
 
 
+def count_pages(path: str) -> int | None:
+    """Pages of a PDF, slides of a presentation; None for formats without fixed pages."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".pdf":
+        import fitz
+
+        with fitz.open(path) as doc:
+            return doc.page_count
+    if ext == ".pptx":
+        with zipfile.ZipFile(path) as zf:
+            return sum(bool(re.fullmatch(r"ppt/slides/slide\d+\.xml", n)) for n in zf.namelist())
+    return None
+
+
 def parse_document(path: str) -> list[Block]:
     """Dispatch by extension; no extractable content is a ParseError."""
     ext = os.path.splitext(path)[1].lower()

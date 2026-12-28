@@ -46,7 +46,7 @@ configure() {
   fi
   # only ever fills in blanks
   local entry key
-  for entry in SECRET_KEY:32 POSTGRES_PASSWORD:24 RABBITMQ_PASSWORD:24 QDRANT_API_KEY:24; do
+  for entry in SECRET_KEY:32 POSTGRES_PASSWORD:24 RABBITMQ_PASSWORD:24 QDRANT_API_KEY:24 APP_DB_PASSWORD:24; do
     key=${entry%%:*}
     if [ -z "$(get "$key")" ]; then put "$key" "$(random_hex "${entry##*:}")"; say "Generated $key."; fi
   done
@@ -69,13 +69,13 @@ start() {
   need_docker
   configure
   say "Building and starting. The first time takes several minutes."
-  if ! docker compose up -d --build --wait --wait-timeout 300 frontend worker beat; then
+  if ! docker compose up -d --build --wait --wait-timeout 300 frontend worker bulk-worker beat; then
     docker compose ps -a
     fail "Something did not start. Look at: ./start.sh logs"
   fi
   local port url; port=$(get WEB_PORT); url=$(get PUBLIC_URL)
   say ""
-  say "OpenRAG is running at ${url:-http://localhost:${port:-3000}}"
+  say "OpenRAG is running at ${url:-http://localhost:${port:-5000}}"
   say "Stop it with ./start.sh stop"
 }
 

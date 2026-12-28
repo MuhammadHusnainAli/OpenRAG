@@ -43,7 +43,8 @@ export function useUploader() {
     }
     for (const { id, name, file } of queue) {
       try {
-        await upload(path, file);
+        const doc = await upload<Doc & { duplicate?: boolean }>(path, file);
+        if (doc.duplicate) toast(`${name} is already in the library.`);
         await client.invalidateQueries({ queryKey: ["docs"] });
       } catch (e) {
         toast(`${name}: ${errorText(e)}`, "bad");
@@ -85,7 +86,7 @@ export function DropZone({ onFiles, className, children }: {
   );
 }
 
-function state(doc: Doc): string {
+export function docState(doc: Doc): string {
   if (doc.status === "pending") return "Waiting to be read";
   if (doc.status === "processing") return "Reading and indexing";
   if (doc.status === "failed") return doc.error ?? "Couldn't be read";
@@ -112,7 +113,7 @@ export function DocumentList({ docs, pending, basePath, readOnly }: {
             {busy ? <LoaderCircle className="spin" aria-hidden /> : <FileText aria-hidden />}
             <div className="doc-main">
               <a href={`${basePath}/${d.id}/file`} target="_blank" rel="noreferrer" title={d.filename}>{d.filename}</a>
-              <span className={cx("doc-state", d.status === "failed" && "text-bad")}>{state(d)}</span>
+              <span className={cx("doc-state", d.status === "failed" && "text-bad")}>{docState(d)}</span>
             </div>
             {d.status === "failed" && (
               <Button size="sm" busy={reindex.isPending} onClick={() => reindex.mutate(d.id, { onError })}>Retry</Button>
