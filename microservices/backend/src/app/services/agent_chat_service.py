@@ -68,7 +68,7 @@ async def start_chat(
     message: str,
     conversation_id: str | None = None,
 ) -> AsyncGenerator[dict, None]:
-    await budget.ensure_available(db, user.id)
+    await budget.ensure_available(db, user.id, user.tenant_id)
     policy = await load_policy(db, agent.tenant_id)
     await screen_question(policy, message, agent.tenant_id, user.id)
     conv = await _get_or_create_conversation(
@@ -97,7 +97,7 @@ async def start_public_chat(
     message: str,
     history: list[dict],
 ) -> AsyncGenerator[dict, None]:
-    await budget.ensure_available(db, agent.owner_id)
+    await budget.ensure_available(db, agent.owner_id, agent.tenant_id)
     policy = await load_policy(db, agent.tenant_id)
     # the visitor sends the earlier turns too, so those are screened as well
     asked = [t["content"] for t in history if t["role"] == "user"]

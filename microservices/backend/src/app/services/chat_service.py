@@ -37,7 +37,7 @@ async def start_chat(
     response starts. Returns the event stream."""
     if conv.agent_id is not None:
         raise Conflict("This conversation belongs to an agent. Continue it via the agent.")
-    await budget.ensure_available(db, user.id)
+    await budget.ensure_available(db, user.id, user.tenant_id)
     policy = await load_policy(db, user.tenant_id)
     await screen_question(policy, message, user.tenant_id, user.id)
 

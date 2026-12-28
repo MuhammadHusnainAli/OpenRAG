@@ -40,30 +40,3 @@ async def is_access_jti_revoked(db: AsyncSession, jti: str) -> bool:
     )
     return row.first() is not None
 
-
-#  per-user daily token budget
-async def get_daily_tokens(db: AsyncSession, user_id: str | uuid.UUID) -> int:
-    row = await db.execute(
-        text(
-            "SELECT tokens_used FROM token_usage_daily "
-            "WHERE user_id = :uid AND usage_date = CURRENT_DATE"
-        ),
-        {"uid": str(user_id)},
-    )
-    val = row.scalar()
-    return int(val or 0)
-
-
-async def add_daily_tokens(db: AsyncSession, user_id: str | uuid.UUID, tokens: int) -> int:
-    """Atomically increment and return the new daily total."""
-    row = await db.execute(
-        text(
-            "INSERT INTO token_usage_daily (user_id, usage_date, tokens_used) "
-            "VALUES (:uid, CURRENT_DATE, :t) "
-            "ON CONFLICT (user_id, usage_date) "
-            "DO UPDATE SET tokens_used = token_usage_daily.tokens_used + :t "
-            "RETURNING tokens_used"
-        ),
-        {"uid": str(user_id), "t": tokens},
-    )
-    return int(row.scalar() or 0)

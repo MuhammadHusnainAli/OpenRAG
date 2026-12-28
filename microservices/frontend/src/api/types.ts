@@ -113,12 +113,15 @@ export interface PublicAgent {
   needs_key: boolean;
   is_live: boolean;
 }
-export interface Usage {
-  tokens_used: number;
-  tokens_limit: number;
-  tokens_remaining: number;
-  resets_at: string;
+export interface UsageWindow {
+  name: "5h" | "24h" | "7d";
+  used: number;
+  /** 0 = no limit */
+  limit: number;
+  /** Set while the limit is reached. */
+  frees_at: string | null;
 }
+export interface Usage { windows: UsageWindow[] }
 export interface ApiKey {
   id: string;
   name: string;

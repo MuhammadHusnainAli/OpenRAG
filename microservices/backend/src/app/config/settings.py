@@ -64,7 +64,11 @@ class Settings(BaseSettings):
     max_upload_mb: int = 50                 # per-file cap
     max_files_per_session: int = 50         # documents per chat
     max_session_total_mb: int = 1024        # total documents per chat (1 GB)
-    max_tokens_per_user_day: int = 200_000
+    # Tokens one person may use within the last 5 hours, 24 hours and 7 days. Written as a
+    # number or like 500k, 1M. 0 = no limit. The operator can set others per company.
+    usage_limit_5h: int = 1_000_000
+    usage_limit_24h: int = 10_000_000
+    usage_limit_7d: int = 100_000_000
     max_tool_iterations: int = 8
     max_api_keys_per_user: int = 20
     # Comma-separated LiteLLM model strings agents may select. Empty => any model of
@@ -105,6 +109,17 @@ class Settings(BaseSettings):
     def _blank_is_none(cls, value):
         """docker-compose passes unset variables through as empty strings."""
         return value or None
+
+    @field_validator("usage_limit_5h", "usage_limit_24h", "usage_limit_7d", mode="before")
+    @classmethod
+    def _short_number(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+            if unit := {"k": 10**3, "m": 10**6}.get(value[-1:].lower()):
+                value = round(float(value[:-1]) * unit)
+        if int(value) < 0:
+            raise ValueError("must be 0 (no limit) or more")
+        return value
 
     @model_validator(mode="after")
     def _check(self):

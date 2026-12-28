@@ -139,13 +139,13 @@ async def make_user():
         await c.aclose()
 
 
-async def set_tokens_used(email: str, tokens: int) -> None:
+async def set_tokens_used(email: str, tokens: int, ago: str = "0 minutes") -> None:
     await as_owner(
-        "INSERT INTO token_usage_daily (user_id, usage_date, tokens_used) "
-        "SELECT id, CURRENT_DATE, :t FROM users WHERE email = :e "
-        "ON CONFLICT (user_id, usage_date) DO UPDATE SET tokens_used = :t",
-        t=tokens,
-        e=email,
+        "INSERT INTO token_usage (user_id, tenant_id, bucket, tokens) "
+        "SELECT id, tenant_id, date_bin('5 minutes', now() - CAST(:a AS text)::interval, 'epoch'), "
+        ":t FROM users WHERE email = :e "
+        "ON CONFLICT (user_id, bucket) DO UPDATE SET tokens = :t",
+        t=tokens, e=email, a=ago,
     )
 
 

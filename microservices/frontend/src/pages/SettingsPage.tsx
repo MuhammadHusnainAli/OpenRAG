@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "../api/client";
 import { useAction, useApiKeys, useMe, useUsage } from "../api/queries";
 import type { ApiKey } from "../api/types";
-import { errorText, formatDate } from "../lib";
+import { errorText, formatDate, formatTime } from "../lib";
 import { Button, Confirm, CopyButton, LoadError, Notice, Select, Skeleton, TextField, useToast } from "../ui";
 import { MenuButton } from "./Shell";
 
@@ -34,15 +34,22 @@ function Appearance() {
   );
 }
 
+const WINDOWS = { "5h": "Last 5 hours", "24h": "Last 24 hours", "7d": "Last 7 days" };
+
 function UsageBlock() {
   const usage = useUsage();
   const n = new Intl.NumberFormat();
   return (
-    <section className="block"><h2>Usage today</h2>
-      {usage.isPending ? <Skeleton lines={2} /> : usage.error ? <LoadError error={errorText(usage.error)} retry={() => usage.refetch()} /> : (
+    <section className="block"><h2>Usage</h2>
+      {usage.isPending ? <Skeleton lines={3} /> : usage.error ? <LoadError error={errorText(usage.error)} retry={() => usage.refetch()} /> : (
         <>
-          <meter min={0} max={Math.max(usage.data.tokens_limit, 1)} high={usage.data.tokens_limit * 0.85} optimum={0} value={usage.data.tokens_used} aria-label="Tokens used today" />
-          <p>{n.format(usage.data.tokens_used)} of {n.format(usage.data.tokens_limit)} tokens. Resets {new Date(usage.data.resets_at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}.</p>
+          {usage.data.windows.map((w) => (
+            <div key={w.name}>
+              <p>{WINDOWS[w.name]}: {n.format(w.used)}{w.limit ? ` of ${n.format(w.limit)} tokens` : " tokens, no limit"}</p>
+              {w.limit > 0 && <meter min={0} max={w.limit} high={w.limit * 0.85} optimum={0} value={Math.min(w.used, w.limit)} aria-label={`Tokens used, ${WINDOWS[w.name].toLowerCase()}`} />}
+              {w.frees_at && <p className="text-bad">Limit reached. Room again {formatTime(w.frees_at)}.</p>}
+            </div>
+          ))}
           <p className="muted">Includes questions asked through your public agents.</p>
         </>
       )}

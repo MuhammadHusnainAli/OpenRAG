@@ -110,8 +110,13 @@ class SearchHit(BaseModel):
     text: str
 
 
+class WindowOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    name: Literal["5h", "24h", "7d"]
+    used: int
+    limit: int                          # 0 = no limit
+    frees_at: dt.datetime | None        # set while the limit is reached
+
+
 class UsageOut(BaseModel):
-    tokens_used: int
-    tokens_limit: int
-    tokens_remaining: int
-    resets_at: dt.datetime
+    windows: list[WindowOut]

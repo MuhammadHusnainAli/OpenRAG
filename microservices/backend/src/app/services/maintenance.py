@@ -14,7 +14,7 @@ log = get_logger("maintenance")
 
 async def _prune() -> None:
     async with system_session() as db:
-        await db.execute(text("SELECT prune_expired()"))
+        await db.execute(text("SELECT prune_expired(), prune_token_usage()"))
         await db.commit()
     log.info("maintenance.pruned")
 

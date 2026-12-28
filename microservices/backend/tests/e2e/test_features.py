@@ -103,12 +103,33 @@ async def test_usage_and_budget(make_user):
     c, email = await make_user()
     sid = (await c.post("/api/sessions", json={})).json()["id"]
     await c.post(f"/api/sessions/{sid}/chat", json={"message": "hi"})
-    usage = (await c.get("/api/me/usage")).json()
-    assert usage["tokens_used"] == 2
+    windows = (await c.get("/api/me/usage")).json()["windows"]
+    assert [(w["name"], w["used"], w["limit"], w["frees_at"]) for w in windows] == [
+        ("5h", 2, 1_000_000, None), ("24h", 2, 10_000_000, None), ("7d", 2, 100_000_000, None)
+    ]
 
-    await set_tokens_used(email, usage["tokens_limit"])
+    await set_tokens_used(email, 1_000_000)
     r = await c.post(f"/api/sessions/{sid}/chat", json={"message": "hi"})
     assert r.status_code == 429 and r.json()["code"] == "token_budget_exceeded"
+    assert "5-hour usage limit" in r.json()["detail"]
+    assert 4.9 * 3600 < int(r.headers["retry-after"]) <= 5.1 * 3600
+
+
+async def test_the_windows_roll_and_a_company_can_have_its_own(make_user):
+    c, email = await make_user()
+    sid = (await c.post("/api/sessions", json={})).json()["id"]
+
+    async def ask() -> int:
+        return (await c.post(f"/api/sessions/{sid}/chat", json={"message": "hi"})).status_code
+
+    await set_tokens_used(email, 1_000_000, ago="5 hours 10 minutes")
+    used = {w["name"]: w["used"] for w in (await c.get("/api/me/usage")).json()["windows"]}
+    assert used == {"5h": 0, "24h": 1_000_000, "7d": 1_000_000}
+    assert await ask() == 200
+    await as_owner("UPDATE tenants SET limit_24h = 1000000")
+    assert await ask() == 429
+    await as_owner("UPDATE tenants SET limit_24h = 0")      # none at all
+    assert await ask() == 200
 
 
 async def _live_agent(c):
@@ -124,8 +145,8 @@ async def test_public_chat_is_charged_to_the_owner(make_user, client):
     url = f"/api/agents/public/{r.json()['public_slug']}/chat"
     assert (await client.post(url, json={"message": "hi"})).status_code == 200
     usage = (await owner.get("/api/me/usage")).json()
-    assert usage["tokens_used"] == 2
-    await set_tokens_used(email, usage["tokens_limit"])
+    assert usage["windows"][0]["used"] == 2
+    await set_tokens_used(email, 1_000_000)
     assert (await client.post(url, json={"message": "hi"})).status_code == 429
 
 
@@ -203,7 +224,7 @@ async def test_disconnect_saves_partial_answer_and_charges(make_user, how):
     assert msg.role == "assistant" and msg.content.startswith("partial answer")
     assert msg.complete is False
     assert not msg.steps or msg.steps[0]["status"] == "failed"  # never stored as running
-    assert (await c.get("/api/me/usage")).json()["tokens_used"] > 0
+    assert (await c.get("/api/me/usage")).json()["windows"][0]["used"] > 0
 
 
 async def test_pagination_and_recent_first(make_user):

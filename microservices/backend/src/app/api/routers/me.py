@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import datetime as dt
 import uuid
 
 from fastapi import APIRouter, Depends, Response, status
@@ -16,8 +15,6 @@ from app.api.schemas.auth import (
     MessageResponse,
 )
 from app.api.schemas.common import UsageOut, UserOut
-from app.config import get_settings
-from app.core import cache
 from app.core.db import DB
 from app.core.deps import (
     current_user,
@@ -25,7 +22,7 @@ from app.core.deps import (
     set_access_cookie,
     set_refresh_cookie,
 )
-from app.services import api_key_service, auth_service
+from app.services import api_key_service, auth_service, budget
 
 router = APIRouter(prefix="/api/me", tags=["me"])
 
@@ -37,16 +34,8 @@ async def get_me(user=Depends(current_user)):
 
 @router.get("/usage", response_model=UsageOut)
 async def get_usage(user=Depends(current_user), db: AsyncSession = DB):
-    """Today's LLM token usage against the daily budget (resets at midnight UTC)."""
-    used = await cache.get_daily_tokens(db, user.id)
-    limit = get_settings().max_tokens_per_user_day
-    tomorrow = dt.datetime.now(dt.UTC).date() + dt.timedelta(days=1)
-    return UsageOut(
-        tokens_used=used,
-        tokens_limit=limit,
-        tokens_remaining=max(limit - used, 0),
-        resets_at=dt.datetime.combine(tomorrow, dt.time(), tzinfo=dt.UTC),
-    )
+    """Tokens used in the last 5 hours, 24 hours and 7 days, and the limits."""
+    return {"windows": await budget.windows(db, user.id, user.tenant_id)}
 
 
 @router.post("/password", response_model=MessageResponse)

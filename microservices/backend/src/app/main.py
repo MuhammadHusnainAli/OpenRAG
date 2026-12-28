@@ -92,7 +92,9 @@ def create_app() -> FastAPI:
     @app.exception_handler(ServiceError)
     async def _service_error_handler(_request: Request, exc: ServiceError):
         return JSONResponse(
-            {"detail": exc.detail, "code": exc.code}, status_code=exc.status_code
+            {"detail": exc.detail, "code": exc.code},
+            status_code=exc.status_code,
+            headers={"Retry-After": str(exc.retry_after)} if exc.retry_after else None,
         )
 
     @app.exception_handler(IntegrityError)

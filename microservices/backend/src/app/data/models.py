@@ -10,6 +10,7 @@ import enum
 import uuid
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     Computed,
     DateTime,
@@ -104,6 +105,10 @@ class Tenant(Base):
     block_prompt_attacks: Mapped[bool] = mapped_column(Boolean, default=True)
     mask_personal_data: Mapped[bool] = mapped_column(Boolean, default=False)
     check_answers: Mapped[bool] = mapped_column(Boolean, default=True)
+    # tokens per person; None = the server's setting, 0 = no limit
+    limit_5h: Mapped[int | None] = mapped_column(BigInteger)
+    limit_24h: Mapped[int | None] = mapped_column(BigInteger)
+    limit_7d: Mapped[int | None] = mapped_column(BigInteger)
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
