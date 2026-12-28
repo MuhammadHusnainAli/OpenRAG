@@ -1,24 +1,78 @@
-# The gateway's routes and limits. `kong-config` writes them to Kong's database on every
-# start and removes whatever isn't listed here, so change this file, not Kong Manager.
-# DECK_* values come from docker-compose.yml.
+# The gateway's policies: for each kind of request, how many per minute and address, how
+# large, and from where. `kong-config` writes them to Kong's database on every start and
+# removes whatever isn't listed, so change this file, not Kong Manager.
+#
+# The API routes aren't here. `gateway-routes` derives them from the code on every start
+# (microservices/admin-backend/admin_api/gateway.py) and puts each under one of the services
+# sign-in, ai, uploads, api and admin-api. DECK_* values come from docker-compose.yml.
+#
+# The API has narrower limits of its own (RATE_LIMIT_* in .env). These here stop a flood
+# before it reaches the API and the database.
 _format_version: "3.0"
 
 services:
-  # the API, for browsers, API keys, MCP clients and OpenAI-compatible clients
-  - name: backend
+  # passwords: login, registration, resets
+  - name: sign-in
     url: http://backend:8000
     connect_timeout: 5000
-    read_timeout: 300000        # a long answer
-    write_timeout: 300000       # a large upload
     retries: 1                  # only when no connection was made
-    routes:
-      - name: api
-        paths: ["/api", "/v1/", "~/mcp$"]
-        protocols: [http, https]
-        strip_path: false
-        preserve_host: true
-        request_buffering: false
-        response_buffering: false   # answers are streamed word by word
+    plugins:
+      - name: rate-limiting
+        config:
+          minute: ${{ env "DECK_LIMIT_SIGN_IN" }}
+          limit_by: ip
+          policy: local
+          fault_tolerant: true
+          hide_client_headers: true   # the API sends its own, narrower limits
+          error_message: Too many requests. Try again in a minute.
+      - name: request-size-limiting
+        config: { allowed_payload_size: 1, size_unit: megabytes }
+
+  # what costs tokens: chats, search, MCP
+  - name: ai
+    url: http://backend:8000
+    connect_timeout: 5000
+    read_timeout: 300000        # a long answer, a large upload
+    write_timeout: 300000
+    retries: 1                  # only when no connection was made
+    plugins:
+      - name: rate-limiting
+        config:
+          minute: ${{ env "DECK_LIMIT_AI" }}
+          limit_by: ip
+          policy: local
+          fault_tolerant: true
+          hide_client_headers: true   # the API sends its own, narrower limits
+          error_message: Too many requests. Try again in a minute.
+      - name: request-size-limiting
+        config: { allowed_payload_size: 2, size_unit: megabytes }
+
+  # documents; the only requests that may be large
+  - name: uploads
+    url: http://backend:8000
+    connect_timeout: 5000
+    read_timeout: 300000        # a long answer, a large upload
+    write_timeout: 300000
+    retries: 1                  # only when no connection was made
+    plugins:
+      - name: rate-limiting
+        config:
+          minute: ${{ env "DECK_LIMIT_UPLOADS" }}
+          limit_by: ip
+          policy: local
+          fault_tolerant: true
+          hide_client_headers: true   # the API sends its own, narrower limits
+          error_message: Too many requests. Try again in a minute.
+      - name: request-size-limiting
+        config: { allowed_payload_size: ${{ env "DECK_MAX_BODY_MB" }}, size_unit: megabytes }
+
+  # everything else
+  - name: api
+    url: http://backend:8000
+    connect_timeout: 5000
+    read_timeout: 300000        # a long answer, a large upload
+    write_timeout: 300000
+    retries: 1                  # only when no connection was made
     plugins:
       - name: rate-limiting
         config:
@@ -27,25 +81,26 @@ services:
           policy: local
           fault_tolerant: true
           hide_client_headers: true   # the API sends its own, narrower limits
+          error_message: Too many requests. Try again in a minute.
       - name: request-size-limiting
-        config:
-          allowed_payload_size: ${{ env "DECK_MAX_BODY_MB" }}
-          size_unit: megabytes
+        config: { allowed_payload_size: 2, size_unit: megabytes }
 
-  - name: admin-backend
+  # the admin portal's API
+  - name: admin-api
     url: http://admin-backend:8000
     connect_timeout: 5000
-    routes:
-      - name: admin-api
-        paths: ["/api/admin/"]
-        protocols: [http, https]
-        strip_path: false
-        preserve_host: true
+    retries: 1                  # only when no connection was made
     plugins:
       - name: ip-restriction
         config: { allow: [${{ env "DECK_ADMIN_ALLOWED_IPS" }}], status: 403, message: Not allowed from this address. }
       - name: rate-limiting
-        config: { minute: 300, limit_by: ip, policy: local, fault_tolerant: true, hide_client_headers: true }
+        config:
+          minute: 300
+          limit_by: ip
+          policy: local
+          fault_tolerant: true
+          hide_client_headers: true   # the API sends its own, narrower limits
+          error_message: Too many requests. Try again in a minute.
       - name: request-size-limiting
         config: { allowed_payload_size: 1, size_unit: megabytes }
 
@@ -69,6 +124,15 @@ services:
         protocols: [http, https]
         strip_path: false
         preserve_host: true
+
+routes:
+  # not an endpoint: answered here, without asking the API
+  - name: unknown-api
+    paths: ["/api/", "/v1/", "/mcp"]
+    protocols: [http, https]
+    plugins:
+      - name: request-termination
+        config: { status_code: 404, content_type: application/json, body: '{"detail":"Not Found"}' }
 
 plugins:
   # one id per request through the gateway, the API's log and the response

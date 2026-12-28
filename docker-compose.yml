@@ -270,6 +270,7 @@ services:
   # The admin portal and its API: apart from the app, so they can be restricted or stopped
   # on their own. Both ports only answer on this machine.
   admin-backend:
+    image: openrag-admin-backend
     build:
       context: ./microservices/admin-backend
       additional_contexts:
@@ -308,8 +309,8 @@ services:
     restart: unless-stopped
     networks: [edge, gateway]
 
-  # The gateway: the only service reachable from outside. Routes and limits are in
-  # infra/kong/kong.yml.
+  # The gateway: the only service reachable from outside. Its limits are in
+  # infra/kong/kong.yml, its API routes come from the code.
   kong-migrations:
     <<: *kong
     environment: *kong-env
@@ -341,6 +342,7 @@ services:
       KONG_REAL_IP_HEADER: X-Forwarded-For
       KONG_REAL_IP_RECURSIVE: "on"
       KONG_DNS_VALID_TTL: 5           # so a replaced container is found at once
+      KONG_DNS_STALE_TTL: 1           # and not looked for at its old address (default: an hour)
       KONG_DNS_ORDER: LAST,A          # Docker's DNS takes seconds to answer SRV lookups
       KONG_NGINX_WORKER_PROCESSES: ${GATEWAY_WORKERS:-2}
     ports:
@@ -359,18 +361,37 @@ services:
       retries: 10
     restart: unless-stopped
 
+  # Lists the APIs' endpoints for the gateway, from the code, on every start.
+  gateway-routes:
+    image: openrag-admin-backend      # contains both APIs
+    pull_policy: never                # built by the `admin-backend` service
+    environment:
+      <<: *backend-env
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"      # it has no network to fetch one
+    volumes:
+      - gatewayroutes:/gateway
+    command: ["python", "-m", "admin_api.gateway", "/gateway/routes.yml"]
+    network_mode: none
+    restart: "no"
+
+  # Writes the policies and those routes to Kong, on every start.
   kong-config:
     image: kong/deck:v1.72.0
     environment:
       DECK_KONG_ADDR: http://kong:8001
       DECK_ANALYTICS: "off"
       DECK_RATE_LIMIT: ${GATEWAY_RATE_LIMIT:-2400}
+      DECK_LIMIT_SIGN_IN: ${GATEWAY_LIMIT_SIGN_IN:-30}
+      DECK_LIMIT_AI: ${GATEWAY_LIMIT_AI:-240}
+      DECK_LIMIT_UPLOADS: ${GATEWAY_LIMIT_UPLOADS:-1500}
       DECK_MAX_BODY_MB: ${GATEWAY_MAX_BODY_MB:-60}
       DECK_ADMIN_ALLOWED_IPS: ${ADMIN_ALLOWED_IPS:-0.0.0.0/0, "::/0"}
     volumes:
       - ./infra/kong/kong.yml:/kong.yml:ro
-    command: ["gateway", "sync", "/kong.yml", "--yes"]
+      - gatewayroutes:/gateway:ro
+    command: ["gateway", "sync", "/kong.yml", "/gateway/routes.yml", "--yes"]
     depends_on:
+      gateway-routes: { condition: service_completed_successfully }
       kong: { condition: service_healthy }
     restart: "no"
     networks: [gateway]
@@ -381,6 +402,7 @@ volumes:
   rabbitmqdata:
   qdrantdata:
   uploads:
+  gatewayroutes:   # written anew on every start
 
 networks:
   data:        # app <-> data stores (internal)

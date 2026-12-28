@@ -1,6 +1,7 @@
 # Starts all of OpenRAG: UI, API, workers and data stores. Needs only Docker Desktop.
 #
 #   .\start.ps1            build if needed, start, wait until everything is healthy
+#                          (stops what else uses its ports, see FREE_PORTS in .env)
 #   .\start.ps1 stop       stop everything (data is kept)
 #   .\start.ps1 status     show the services
 #   .\start.ps1 logs [service]
@@ -90,21 +91,75 @@ function Test-Port([int]$Port) {
     try { $client.ConnectAsync('127.0.0.1', $Port).Wait(300) -and $client.Connected } catch { $false } finally { $client.Dispose() }
 }
 
-# Name what holds a port we need, before anything of ours is stopped or changed.
-function Assert-Ports {
+$Ports = [ordered]@{ WEB_PORT = 5000; API_PORT = 5001; POSTGRES_PORT = 5002; QDRANT_PORT = 5003; RABBITMQ_PORT = 5004
+    RABBITMQ_UI_PORT = 5005; ADMIN_PORT = 5006; ADMIN_API_PORT = 5007; KONG_ADMIN_PORT = 5008; KONG_MANAGER_PORT = 5009 }
+# Ending one of these would take down Docker, WSL or Windows, not free a port.
+$Untouchable = '^(com\.docker|docker|wsl|vmmem|vpnkit|svchost|System$|Idle$|services$|lsass$|wininit$|csrss$)'
+
+# What else uses a port we need: Kind is container, program or fixed (can't be stopped by us).
+function Get-PortHolders {
     # `...`: Windows PowerShell drops double quotes inside arguments
     $running = @(docker ps --format '{{.Label `com.docker.compose.project`}}|{{.Names}}|{{.Ports}}')
-    $ports = [ordered]@{ WEB_PORT = 5000; API_PORT = 5001; POSTGRES_PORT = 5002; QDRANT_PORT = 5003; RABBITMQ_PORT = 5004
-        RABBITMQ_UI_PORT = 5005; ADMIN_PORT = 5006; ADMIN_API_PORT = 5007; KONG_ADMIN_PORT = 5008; KONG_MANAGER_PORT = 5009 }
-    $taken = @(foreach ($key in $ports.Keys) {
+    foreach ($key in $Ports.Keys) {
         $port = Get-Setting $key
-        if (-not $port) { $port = $ports[$key] }
+        if (-not $port) { $port = $Ports[$key] }
         $holders = @($running | Where-Object { $_.Contains(":$port->") })
         if ($holders | Where-Object { $_.StartsWith("$Project|") }) { continue }
-        if ($holders) { "       $port ($key) is used by $($holders[0].Split('|')[1])" }
-        elseif (Test-Port $port) { "       $port ($key) is used by another program" }
-    })
-    if ($taken) { Fail ("These ports are taken:`n" + ($taken -join "`n") + "`n       Stop what uses them, or set other ports in .env.") }
+        if ($holders) {
+            foreach ($holder in $holders) {
+                $name = $holder.Split('|')[1]
+                [pscustomobject]@{ Port = $port; Kind = 'container'; Id = $name; Name = "the container $name" }
+            }
+            continue
+        }
+        $ids = @(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
+        foreach ($id in $ids) {
+            $name = (Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName
+            $kind = if (-not $name -or $id -le 4 -or $name -match $Untouchable) { 'fixed' } else { 'program' }
+            [pscustomobject]@{ Port = $port; Kind = $kind; Id = $id; Name = "$name (process $id)" }
+        }
+        if (-not $ids -and (Test-Port $port)) { [pscustomobject]@{ Port = $port; Kind = 'fixed'; Id = 0; Name = 'an unknown program' } }
+    }
+}
+
+function Format-Holders($Holders) { ($Holders | ForEach-Object { "       $($_.Port): $($_.Name)" }) -join "`n" }
+
+# Before the build: is there something in the way that we may not stop?
+function Assert-Ports {
+    $holders = @(Get-PortHolders)
+    if ((Get-Setting 'FREE_PORTS') -ne 'false') { $holders = @($holders | Where-Object { $_.Kind -eq 'fixed' }) }
+    if ($holders) { Fail "These ports are taken:`n$(Format-Holders $holders)`n       Stop what uses them, or set other ports in .env." }
+}
+
+# After the build, so nothing is stopped for a version that doesn't build.
+function Clear-Ports {
+    $holders = @(Get-PortHolders)
+    if (-not $holders) { return }
+    Assert-Ports
+    Write-Host "Stopping what uses our ports:`n$(Format-Holders $holders)" -ForegroundColor Yellow
+    $containers = @($holders | Where-Object { $_.Kind -eq 'container' } | Select-Object -ExpandProperty Id -Unique)
+    if ($containers) {
+        docker stop @containers | Out-Null
+        Write-Host "       Their data is kept. To start them again, stop OpenRAG or change its ports, then:`n       docker start $($containers -join ' ')"
+    }
+    foreach ($id in @($holders | Where-Object { $_.Kind -eq 'program' } | Select-Object -ExpandProperty Id -Unique)) {
+        Stop-Process -Id $id -Force -Confirm:$false -ErrorAction SilentlyContinue
+    }
+    foreach ($try in 1..20) {
+        $holders = @(Get-PortHolders)
+        if (-not $holders) { return }
+        Start-Sleep -Milliseconds 500
+    }
+    Fail "These ports are still taken:`n$(Format-Holders $holders)`n       It may need administrator rights, or something starts it again. Stop it, or set other ports in .env."
+}
+
+# A start that failed on a taken port can leave containers that run without a network.
+# They hold no data, so they are simply made again.
+function Remove-Stranded {
+    foreach ($id in @(docker ps -aq --filter "label=com.docker.compose.project=$Project")) {
+        $state = docker inspect -f '{{.HostConfig.NetworkMode}}|{{len .NetworkSettings.Networks}}' $id
+        if ($state -notlike 'none|*' -and $state -like '*|0') { docker rm -f $id | Out-Null }
+    }
 }
 
 # PostgreSQL 19 takes the data over from 18 on the first start, which needs 18 stopped.
@@ -123,6 +178,8 @@ function Start-Stack {
     docker compose build
     if ($LASTEXITCODE -ne 0) { Fail 'The images could not be built.' }
     Stop-OldPostgres
+    Clear-Ports
+    Remove-Stranded
     docker compose up -d --wait --wait-timeout 600 kong worker bulk-worker beat
     if ($LASTEXITCODE -eq 0) { docker compose run --rm kong-config }
     if ($LASTEXITCODE -ne 0) {

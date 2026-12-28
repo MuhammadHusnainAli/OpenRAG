@@ -2,6 +2,7 @@
 # Starts all of OpenRAG: UI, API, workers and data stores. Needs only Docker.
 #
 #   ./start.sh            build if needed, start, wait until everything is healthy
+#                         (stops what else uses its ports, see FREE_PORTS in .env)
 #   ./start.sh stop       stop everything (data is kept)
 #   ./start.sh status     show the services
 #   ./start.sh logs [service]
@@ -69,22 +70,109 @@ configure() {
   fi
 }
 
-# Name what holds a port we need, before anything of ours is stopped or changed.
-check_ports() {
-  local entry port taken="" ours others holder
-  ours=$(docker ps --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Ports}}')
-  others=$(docker ps --format '{{.Label "com.docker.compose.project"}}|{{.Names}}|{{.Ports}}' | grep -v "^$PROJECT|" || true)
-  for entry in WEB_PORT:5000 API_PORT:5001 POSTGRES_PORT:5002 QDRANT_PORT:5003 RABBITMQ_PORT:5004 \
-               RABBITMQ_UI_PORT:5005 ADMIN_PORT:5006 ADMIN_API_PORT:5007 KONG_ADMIN_PORT:5008 KONG_MANAGER_PORT:5009; do
+PORTS="WEB_PORT:5000 API_PORT:5001 POSTGRES_PORT:5002 QDRANT_PORT:5003 RABBITMQ_PORT:5004
+       RABBITMQ_UI_PORT:5005 ADMIN_PORT:5006 ADMIN_API_PORT:5007 KONG_ADMIN_PORT:5008 KONG_MANAGER_PORT:5009"
+
+on_windows() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) true ;; *) false ;; esac; }
+
+# process ids that listen on port $1; nothing when they belong to somebody else
+listeners() {
+  if on_windows; then
+    netstat -ano | tr -d '\r' | awk -v p=":$1" '$4 == "LISTENING" && substr($2, length($2) - length(p) + 1) == p { print $5 }'
+  elif command -v lsof >/dev/null; then lsof -nP -t -iTCP:"$1" -sTCP:LISTEN 2>/dev/null
+  elif command -v ss >/dev/null; then ss -H -ltnp "sport = :$1" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2
+  fi | sort -u || true
+}
+
+process_name() {
+  if on_windows; then tasklist /FI "PID eq $1" /FO CSV /NH | cut -d'"' -f2
+  else ps -o comm= -p "$1" | sed 's|.*/||'; fi
+}
+
+# What else uses a port we need, one per line: port|kind|id|name. Kind is container,
+# program or fixed (can't be stopped by us).
+port_holders() {
+  local entry port running found pid name kind
+  running=$(docker ps --format '{{.Label "com.docker.compose.project"}}|{{.Names}}|{{.Ports}}')
+  for entry in $PORTS; do
     port=$(get "${entry%%:*}"); port=${port:-${entry##*:}}
-    case "$ours" in *":$port->"*) continue ;; esac
-    holder=$(printf '%s\n' "$others" | grep -F ":$port->" | head -n 1 | cut -d'|' -f2 || true)
-    if [ -z "$holder" ] && (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then holder="another program"; fi
-    [ -z "$holder" ] || taken="$taken
-       $port (${entry%%:*}) is used by $holder"
+    found=$(printf '%s\n' "$running" | grep -F ":$port->" || true)
+    if [ -n "$found" ]; then
+      printf '%s\n' "$found" | grep -q "^$PROJECT|" ||
+        printf '%s\n' "$found" | awk -F'|' -v p="$port" '{ print p "|container|" $2 "|the container " $2 }'
+      continue
+    fi
+    found=$(listeners "$port")
+    for pid in $found; do
+      name=$(process_name "$pid" || true); kind=program
+      # ending one of these would take down Docker or the system, not free a port
+      case "$name" in
+        ""|com.docker*|docker*|Docker*|containerd*|vpnkit*|colima*|lima*|qemu*|rootlessport*|slirp4netns*|pasta*) kind=fixed ;;
+        wsl*|vmmem*|svchost*|System|"System Idle"*|services.exe|lsass.exe|systemd*|launchd|init|sshd*|ControlCe*) kind=fixed ;;
+      esac
+      [ "$pid" -gt 4 ] || kind=fixed
+      echo "$port|$kind|$pid|$name (process $pid)"
+    done
+    if [ -z "$found" ] && (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+      echo "$port|fixed|0|a program of another user"
+    fi
   done
-  [ -z "$taken" ] || fail "These ports are taken:$taken
+}
+
+show_holders() { printf '%s\n' "$1" | awk -F'|' '{ print "       " $1 ": " $4 }'; }
+of_kind() { printf '%s\n' "$2" | awk -F'|' -v k="$1" '$2 == k { print $3 }' | sort -u | tr '\n' ' '; }
+
+# Before the build: is there something in the way that we may not stop?
+check_ports() {
+  local holders; holders=$(port_holders)
+  [ "$(get FREE_PORTS)" = false ] || holders=$(printf '%s\n' "$holders" | grep '|fixed|' || true)
+  [ -z "$holders" ] || fail "These ports are taken:
+$(show_holders "$holders")
        Stop what uses them, or set other ports in .env."
+}
+
+# After the build, so nothing is stopped for a version that doesn't build.
+free_ports() {
+  local holders containers i
+  holders=$(port_holders)
+  [ -n "$holders" ] || return 0
+  check_ports
+  say "Stopping what uses our ports:"
+  show_holders "$holders"
+  containers=$(of_kind container "$holders")
+  if [ -n "$containers" ]; then
+    # shellcheck disable=SC2086
+    docker stop $containers >/dev/null
+    say "       Their data is kept. To start them again, stop OpenRAG or change its ports, then:"
+    say "       docker start $containers"
+  fi
+  for i in $(of_kind program "$holders"); do
+    if on_windows; then taskkill /F /PID "$i" >/dev/null 2>&1 || true; else kill "$i" 2>/dev/null || true; fi
+  done
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    holders=$(port_holders)
+    [ -n "$holders" ] || return 0
+    if [ "$i" = 10 ] && ! on_windows; then      # it had five seconds to end by itself
+      # shellcheck disable=SC2046
+      kill -9 $(of_kind program "$holders") 2>/dev/null || true
+    fi
+    sleep 0.5
+  done
+  fail "These ports are still taken:
+$(show_holders "$holders")
+       It may belong to another user, or something starts it again. Stop it, or set other ports in .env."
+}
+
+# A start that failed on a taken port can leave containers that run without a network.
+# They hold no data, so they are simply made again.
+remove_stranded() {
+  local id
+  for id in $(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT"); do
+    case "$(docker inspect -f '{{.HostConfig.NetworkMode}}|{{len .NetworkSettings.Networks}}' "$id")" in
+      none*) ;;
+      *"|0") docker rm -f "$id" >/dev/null ;;
+    esac
+  done
 }
 
 # PostgreSQL 19 takes the data over from 18 on the first start, which needs 18 stopped.
@@ -104,6 +192,8 @@ start() {
   say "Building and starting. The first time takes several minutes."
   docker compose build || fail "The images could not be built."
   stop_old_postgres
+  free_ports
+  remove_stranded
   if ! docker compose up -d --wait --wait-timeout 600 kong worker bulk-worker beat ||
      ! docker compose run --rm kong-config; then
     docker compose ps -a
@@ -168,5 +258,5 @@ case "${1:-start}" in
   backup)  shift; backup "$@" ;;
   restore) shift; restore "$@" ;;
   logs)   need_docker; shift; docker compose logs -f --tail 200 "$@" ;;
-  *)      sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 2 ;;
+  *)      sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac
