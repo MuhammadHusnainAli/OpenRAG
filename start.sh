@@ -69,7 +69,7 @@ start() {
   need_docker
   configure
   say "Building and starting. The first time takes several minutes."
-  if ! docker compose up -d --build --wait --wait-timeout 300 frontend worker bulk-worker beat; then
+  if ! docker compose up -d --build --wait --wait-timeout 300 frontend worker bulk-worker beat admin-frontend; then
     docker compose ps -a
     fail "Something did not start. Look at: ./start.sh logs"
   fi

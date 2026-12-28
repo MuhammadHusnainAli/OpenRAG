@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import datetime as dt
+import uuid
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.db import system_session
 from app.data.catalog import DocumentFilter, GroupBy, Totals, totals
 from app.data.models import (
     AgentDocument,
@@ -14,11 +16,14 @@ from app.data.models import (
     GuardrailEvent,
     Message,
     MessageFeedback,
+    Tenant,
     User,
 )
 from app.data.repositories import library as library_repo
+from app.services.errors import NotFound
 
 _ALL = DocumentFilter(corrections=True)
+_NO_LIMITS = {"limit_5h": None, "limit_24h": None, "limit_7d": None}
 
 
 async def _total(db: AsyncSession, base: Select, model=Document) -> Totals:
@@ -80,10 +85,26 @@ async def guardrail_events(db: AsyncSession, limit: int, offset: int) -> list[di
     ]
 
 
-async def companies(db: AsyncSession) -> list:
+async def companies(db: AsyncSession) -> list[dict]:
     """Every company on this server, as counts. For the server's operator."""
     columns = (
         "id", "name", "created_at", "members", "documents", "pages", "chunks", "bytes",
         "waiting", "failed",
     )
-    return list((await db.execute(select(func.company_totals().table_valued(*columns)))).all())
+    totals_of_all = await db.execute(select(func.company_totals().table_valued(*columns)))
+    async with system_session() as system:
+        rows = await system.execute(
+            select(Tenant.id, Tenant.limit_5h, Tenant.limit_24h, Tenant.limit_7d)
+        )
+        limits = {row.id: row._mapping for row in rows}
+    return [{**row._mapping, **limits.get(row.id, _NO_LIMITS)} for row in totals_of_all]
+
+
+async def set_company_limits(tenant_id: uuid.UUID, limits: dict[str, int | None]) -> None:
+    async with system_session() as db:      # another company's row: not visible otherwise
+        tenant = await db.get(Tenant, tenant_id)
+        if tenant is None:
+            raise NotFound("Company not found.")
+        for name, value in limits.items():
+            setattr(tenant, name, value)
+        await db.commit()

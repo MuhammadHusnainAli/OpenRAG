@@ -44,6 +44,30 @@ def default_limits() -> dict[str, int]:
     }
 
 
+async def company_limits(db: AsyncSession, tenant_id: uuid.UUID) -> dict[str, int]:
+    tenant = await tenant_repo.get(db, tenant_id)
+    return default_limits() | {
+        name: own for name in WINDOWS if (own := getattr(tenant, f"limit_{name}")) is not None
+    }
+
+
+async def usage_by_member(db: AsyncSession) -> list:
+    """Everyone in the session's company, the heaviest use first."""
+    now = dt.datetime.now(dt.UTC)
+    since = {f"since_{name}": now - length - BUCKET for name, length in WINDOWS.items()}
+    sums = ", ".join(
+        f"COALESCE(sum(t.tokens) FILTER (WHERE t.bucket > :since_{name}), 0)::bigint AS used_{name}"
+        for name in WINDOWS
+    )
+    rows = await db.execute(
+        text(f"SELECT u.id, u.email, {sums} FROM users u "
+             "LEFT JOIN token_usage t ON t.user_id = u.id AND t.bucket > :since_7d "
+             "GROUP BY u.id ORDER BY used_7d DESC, u.email"),
+        since,
+    )
+    return list(rows.all())
+
+
 def _window(
     name: str, buckets: list[tuple[dt.datetime, int]], limit: int, now: dt.datetime
 ) -> Window:
@@ -68,10 +92,7 @@ async def windows(db: AsyncSession, user_id: uuid.UUID, tenant_id: uuid.UUID) ->
         {"u": user_id, "since": now - WINDOWS["7d"] - BUCKET},
     )
     buckets = [(at, int(tokens)) for at, tokens in rows]
-    tenant = await tenant_repo.get(db, tenant_id)
-    limits = default_limits() | {
-        name: own for name in WINDOWS if (own := getattr(tenant, f"limit_{name}")) is not None
-    }
+    limits = await company_limits(db, tenant_id)
     return [_window(name, buckets, limits[name], now) for name in WINDOWS]
 
 

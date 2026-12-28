@@ -28,21 +28,23 @@ jobs:
       - run: pipx install uv==0.12.9
       - run: uv lock --check
       - run: uvx ruff@0.17.8 check .
+      - run: uvx ruff@0.17.8 check .
+        working-directory: microservices/admin-backend
 
   frontend:
-    name: Frontend (lint, types, tests, build)
+    name: Frontends (lint, types, tests, build)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
       run:
-        working-directory: microservices/frontend
+        working-directory: microservices
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: microservices/frontend/package-lock.json
+          cache-dependency-path: microservices/package-lock.json
       - run: npm ci
       - run: npm run lint
       - run: npm test

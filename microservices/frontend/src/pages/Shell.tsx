@@ -7,6 +7,7 @@ import { queryClient, useAction, useMe, useSessions } from "../api/queries";
 import type { Session, User } from "../api/types";
 import { resetTurns } from "../chat/live";
 import { ageGroup, cx, errorText } from "../lib";
+import { Logo } from "../ui/Logo";
 import { Confirm, IconButton, LoadError, Skeleton, useToast } from "../ui";
 
 const NavContext = createContext<() => void>(() => undefined);
@@ -14,15 +15,6 @@ export const MenuButton = () => {
   const open = useContext(NavContext);
   return <IconButton label="Open navigation" className="nav-toggle" onClick={open}><PanelLeft /></IconButton>;
 };
-
-export function Logo() {
-  return (
-    <span className="logo">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 19h12" /><rect x="2" y="9" width="20" height="6" rx="1.5" /></svg>
-      OpenRAG
-    </span>
-  );
-}
 
 export function Shell() {
   const me = useMe();
@@ -73,7 +65,7 @@ function Sidebar({ user, onClose }: { user: User; onClose: () => void }) {
       <NavLink to="/agents" className="side-link"><Bot aria-hidden />Agents</NavLink>
       <NavLink to="/library" className="side-link"><Library aria-hidden />Library</NavLink>
       {(user.role === "admin" || user.is_superuser) && (
-        <NavLink to="/admin" className="side-link"><ChartNoAxesColumn aria-hidden />Admin</NavLink>
+        <a href="/admin/" className="side-link"><ChartNoAxesColumn aria-hidden />Admin</a>
       )}
       <div className="history">
         {sessions.isPending && <Skeleton lines={5} />}

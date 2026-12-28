@@ -37,8 +37,8 @@ services:
 
   tests:
     build:
-      context: ./microservices/backend
-      dockerfile: Dockerfile.test
+      context: ./microservices
+      dockerfile: backend/Dockerfile.test
     environment:
       APP_ENV: development
       SECRET_KEY: test-secret-key-not-for-production-0123456789abcdef

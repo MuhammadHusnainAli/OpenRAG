@@ -4,8 +4,7 @@ import {
 } from "@tanstack/react-query";
 import { api, ApiError } from "./client";
 import type {
-  Agent, ApiKey, Company, CompanySettings, Config, Doc, DocFilter, FeedbackItem, Grant,
-  GuardrailEvent, Invite, LibraryPage, Member, Models, Overview, PublicAgent, Session,
+  Agent, ApiKey, Config, Doc, DocFilter, Grant, LibraryPage, Models, PublicAgent, Session,
   SessionDetail, Totals, Usage, User, Version,
 } from "./types";
 
@@ -84,22 +83,6 @@ export const useLibrarySummary = () =>
     refetchInterval: (q) =>
       q.state.data?.some((t) => t.group === "pending" || t.group === "processing") ? 4000 : false,
   });
-
-const useAdmin = <T,>(path: string) =>
-  useQuery({
-    queryKey: ["admin", ...path.split("?")],
-    queryFn: get<T>(`/api/admin/${path}`),
-    placeholderData: keepPreviousData,
-  });
-export const useOverview = () => useAdmin<Overview>("overview");
-export const useDocStats = (filter: DocFilter, groupBy: string) =>
-  useAdmin<Totals[]>(`documents/stats?${filterQuery(filter, groupBy ? { group_by: groupBy } : {})}`);
-export const useMembers = () => useAdmin<Member[]>("members");
-export const useInvites = () => useAdmin<Invite[]>("invites");
-export const useCompanySettings = () => useAdmin<CompanySettings>("settings");
-export const useFeedback = (query: string) => useAdmin<FeedbackItem[]>(`feedback?${query}`);
-export const useGuardrails = (limit: number) => useAdmin<GuardrailEvent[]>(`guardrails?limit=${limit}`);
-export const useCompanies = () => useAdmin<Company[]>("companies");
 
 export const useAgents = (kind: "mine" | "shared") =>
   useQuery({

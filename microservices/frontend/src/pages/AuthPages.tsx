@@ -5,7 +5,7 @@ import { queryClient, useConfig, useMe } from "../api/queries";
 import type { User } from "../api/types";
 import { errorText } from "../lib";
 import { Button, Notice, TextField } from "../ui";
-import { Logo } from "./Shell";
+import { Logo } from "../ui/Logo";
 
 const PROVIDERS: Record<string, string> = { google: "Google", microsoft: "Microsoft", github: "GitHub" };
 const MIN_PASSWORD = 12;

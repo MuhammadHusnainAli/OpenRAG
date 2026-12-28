@@ -18,7 +18,6 @@ const AgentPage = lazy(() => import("./pages/AgentPage").then((m) => ({ default:
 const AgentChatPage = lazy(() => import("./pages/AgentChatPage").then((m) => ({ default: m.AgentChatPage })));
 const PublicAgentPage = lazy(() => import("./pages/PublicAgentPage").then((m) => ({ default: m.PublicAgentPage })));
 const LibraryPage = lazy(() => import("./pages/LibraryPage").then((m) => ({ default: m.LibraryPage })));
-const AdminPage = lazy(() => import("./pages/AdminPage").then((m) => ({ default: m.AdminPage })));
 const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 
 function Crash() {
@@ -46,7 +45,6 @@ const router = createBrowserRouter([
           { path: "/agents/:id", element: <AgentPage /> },
           { path: "/agents/:id/chat/:conversationId?", element: <AgentChatPage /> },
           { path: "/library", element: <LibraryPage /> },
-          { path: "/admin", element: <AdminPage /> },
           { path: "/settings", element: <SettingsPage /> },
         ],
       },

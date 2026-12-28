@@ -86,7 +86,7 @@ function Initialize-Settings {
 function Start-Stack {
     Initialize-Settings
     Write-Host 'Building and starting. The first time takes several minutes.'
-    docker compose up -d --build --wait --wait-timeout 300 frontend worker bulk-worker beat
+    docker compose up -d --build --wait --wait-timeout 300 frontend worker bulk-worker beat admin-frontend
     if ($LASTEXITCODE -ne 0) {
         docker compose ps -a
         Fail 'Something did not start. Look at: .\start.ps1 logs'

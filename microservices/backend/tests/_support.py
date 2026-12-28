@@ -17,6 +17,7 @@ import uuid
 
 import pytest
 import pytest_asyncio
+from admin_api.main import app as admin_app
 from httpx import ASGITransport, AsyncClient
 from qdrant_client import models
 from sqlalchemy import text
@@ -59,8 +60,14 @@ async def ingest_agent(document_id: str) -> None:
     await ingestion._process(ingestion._AGENT, document_id, str(tenant), can_retry=False)
 
 
+async def _gateway(scope, receive, send) -> None:
+    """Sends each path to the service that has it, like Kong (infra/kong)."""
+    target = admin_app if scope["path"].startswith("/api/admin/") else app
+    await target(scope, receive, send)
+
+
 def _new_transport() -> ASGITransport:
-    return ASGITransport(app=app)
+    return ASGITransport(app=_gateway)
 
 
 @pytest_asyncio.fixture(scope="session", autouse=True)

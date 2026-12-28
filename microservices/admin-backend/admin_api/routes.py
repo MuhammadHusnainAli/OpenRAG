@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas.library import (
+    CompanyLimitsRequest,
     CompanyOut,
     CorrectionRequest,
     FeedbackItemOut,
@@ -20,19 +21,35 @@ from app.api.schemas.library import (
     LibraryDocumentOut,
     MemberOut,
     OverviewOut,
+    PortalOut,
     SettingsOut,
     TotalsOut,
     UpdateMemberRequest,
     UpdateSettingsRequest,
+    UsageReportOut,
 )
+from app.config import get_settings
 from app.core.db import DB
-from app.core.deps import company_admin, interactive_admin, server_operator
+from app.core.deps import (
+    company_admin,
+    current_user,
+    interactive_admin,
+    interactive_operator,
+    server_operator,
+)
 from app.data.catalog import GroupBy
 from app.data.repositories import feedback as feedback_repo
 from app.data.repositories import tenants as tenant_repo
-from app.services import admin_service, feedback_service, tenant_service
+from app.services import admin_service, budget, feedback_service, tenant_service
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
+
+
+@router.get("/portal", response_model=PortalOut)
+async def portal(_user=Depends(current_user)):
+    return PortalOut(
+        app_url=get_settings().cors_origins[0], default_limits=budget.default_limits()
+    )
 
 
 @router.get("/overview", response_model=OverviewOut)
@@ -67,6 +84,15 @@ async def update_member(
     return await tenant_service.update_member(
         db, user_id, role=body.role, is_active=body.is_active
     )
+
+
+@router.get("/usage", response_model=UsageReportOut)
+async def usage(admin=Depends(company_admin), db: AsyncSession = DB):
+    """Tokens per person in the last 5 hours, 24 hours and 7 days."""
+    return {
+        "limits": await budget.company_limits(db, admin.tenant_id),
+        "members": await budget.usage_by_member(db),
+    }
 
 
 @router.get("/invites", response_model=list[InviteOut])
@@ -156,3 +182,10 @@ async def guardrails(
 @router.get("/companies", response_model=list[CompanyOut])
 async def companies(_operator=Depends(server_operator), db: AsyncSession = DB):
     return await admin_service.companies(db)
+
+
+@router.patch("/companies/{company_id}/limits", status_code=status.HTTP_204_NO_CONTENT)
+async def set_limits(
+    company_id: uuid.UUID, body: CompanyLimitsRequest, _operator=Depends(interactive_operator)
+):
+    await admin_service.set_company_limits(company_id, body.model_dump(exclude_unset=True))

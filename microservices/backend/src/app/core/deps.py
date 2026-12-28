@@ -159,6 +159,10 @@ async def interactive_admin(request: Request, user: User = Depends(company_admin
     return await interactive_user(request, user)
 
 
+async def interactive_operator(request: Request, user: User = Depends(server_operator)) -> User:
+    return await interactive_user(request, user)
+
+
 async def interactive_user(request: Request, user: User = Depends(current_user)) -> User:
     """A signed-in session, not an API key — for credential management, so a leaked
     key can't mint more keys or take over the account."""

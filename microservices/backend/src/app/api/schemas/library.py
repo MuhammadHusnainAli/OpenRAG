@@ -163,3 +163,37 @@ class CompanyOut(BaseModel):
     bytes: int
     waiting: int
     failed: int
+    # tokens per person; None = the server's setting, 0 = no limit
+    limit_5h: int | None
+    limit_24h: int | None
+    limit_7d: int | None
+
+
+TokenLimit = Annotated[int, Field(ge=0, le=10**15)]
+
+
+class CompanyLimitsRequest(BaseModel):
+    """What is left out stays; null goes back to the server's setting."""
+
+    limit_5h: TokenLimit | None = None
+    limit_24h: TokenLimit | None = None
+    limit_7d: TokenLimit | None = None
+
+
+class PortalOut(BaseModel):
+    app_url: str
+    default_limits: dict[str, int]
+
+
+class MemberUsageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    email: str
+    used_5h: int
+    used_24h: int
+    used_7d: int
+
+
+class UsageReportOut(BaseModel):
+    limits: dict[str, int]              # in force for this company; 0 = no limit
+    members: list[MemberUsageOut]
