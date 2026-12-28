@@ -1,4 +1,4 @@
-import { Bot, Library, LogOut, MessageSquarePlus, PanelLeft, Settings, Trash2, X } from "lucide-react";
+import { Bot, Library, LogOut, MessageSquarePlus, PanelLeft, PanelLeftClose, PanelLeftOpen, Settings, Trash2, X } from "lucide-react";
 import { DropdownMenu as Menu } from "radix-ui";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -20,6 +20,7 @@ export function Shell() {
   const me = useMe();
   const location = useLocation();
   const [nav, setNav] = useState(false);
+  const [collapsed, setCollapsed] = useCollapsed();
   useEffect(() => setNav(false), [location.pathname]);
   useEffect(() => {
     if (!nav) return;
@@ -34,9 +35,9 @@ export function Shell() {
   return (
     <NavContext value={() => setNav(true)}>
       <a className="skip" href="#main">Skip to content</a>
-      <div className="shell">
+      <div className={cx("shell", collapsed && "shell-collapsed")}>
         <nav className={cx("side", nav && "side-open")} aria-label="Main">
-          <Sidebar user={me.data} onClose={() => setNav(false)} />
+          <Sidebar user={me.data} onClose={() => setNav(false)} collapsed={collapsed} onCollapse={() => setCollapsed(!collapsed)} />
         </nav>
         {nav && <button type="button" className="scrim" aria-label="Close navigation" onClick={() => setNav(false)} />}
         <main id="main" tabIndex={-1}><Outlet /></main>
@@ -45,7 +46,25 @@ export function Shell() {
   );
 }
 
-function Sidebar({ user, onClose }: { user: User; onClose: () => void }) {
+/** The rail can fold to icons; the choice is kept on this device. */
+export function useCollapsed(): [boolean, (v: boolean) => void] {
+  const [collapsed, set] = useState(() => {
+    try { return localStorage.getItem("openrag.rail") === "folded"; } catch { return false; }
+  });
+  const update = (v: boolean) => {
+    set(v);
+    try { localStorage.setItem("openrag.rail", v ? "folded" : "open"); } catch { /* storage blocked */ }
+  };
+  return [collapsed, update];
+}
+
+export const CollapseButton = ({ collapsed, onClick }: { collapsed: boolean; onClick: () => void }) => (
+  <IconButton label={collapsed ? "Expand sidebar" : "Collapse sidebar"} className="collapse-toggle" onClick={onClick}>
+    {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+  </IconButton>
+);
+
+function Sidebar({ user, onClose, collapsed, onCollapse }: { user: User; onClose: () => void; collapsed: boolean; onCollapse: () => void }) {
   const sessions = useSessions();
   const groups = useMemo(() => {
     const out = new Map<string, Session[]>();
@@ -59,11 +78,12 @@ function Sidebar({ user, onClose }: { user: User; onClose: () => void }) {
     <>
       <div className="side-top">
         <Link to="/" aria-label="OpenRAG, new chat"><Logo /></Link>
+        <CollapseButton collapsed={collapsed} onClick={onCollapse} />
         <IconButton label="Close navigation" className="nav-toggle" onClick={onClose}><X /></IconButton>
       </div>
-      <NavLink to="/" end className="side-link"><span className="pict" aria-hidden><MessageSquarePlus /></span>New chat</NavLink>
-      <NavLink to="/agents" className="side-link"><span className="pict pict-agent" aria-hidden><Bot /></span>Agents</NavLink>
-      <NavLink to="/library" className="side-link"><span className="pict" aria-hidden><Library /></span>Library</NavLink>
+      <NavLink to="/" end className="side-link side-new" title="New chat"><span className="pict" aria-hidden><MessageSquarePlus /></span><span className="side-text">New chat</span></NavLink>
+      <NavLink to="/agents" className="side-link" title="Agents"><span className="pict pict-agent" aria-hidden><Bot /></span><span className="side-text">Agents</span></NavLink>
+      <NavLink to="/library" className="side-link" title="Library"><span className="pict" aria-hidden><Library /></span><span className="side-text">Library</span></NavLink>
       <div className="history">
         {sessions.isPending && <Skeleton lines={5} />}
         {sessions.error && <LoadError error={errorText(sessions.error)} retry={() => sessions.refetch()} />}

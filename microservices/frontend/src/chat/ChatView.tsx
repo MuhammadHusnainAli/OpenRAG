@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { Citation } from "../api/types";
 import { cx } from "../lib";
 import { IconButton, TabPanel, Tabs } from "../ui";
@@ -41,6 +41,12 @@ export function ChatView({
     onPanelChange(true);
   };
   const empty = !messages.length && !live;
+  useEffect(() => {
+    if (!panelOpen) return;
+    const close = (e: KeyboardEvent) => { if (e.key === "Escape") onPanelChange(false); };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [panelOpen, onPanelChange]);
 
   const evidence = citations.length ? (
     <Evidence
@@ -56,13 +62,17 @@ export function ChatView({
   );
 
   return (
-    <div className="chat">
+    <div className={cx("chat", panelOpen && "chat-panel-open")}>
       <section className="chat-main">
         {header}
-        {empty ? <div className="intro">{intro}</div> : (
-          <Transcript messages={messages} live={live} selection={selection} onSelect={select} onRetry={onRetry} />
+        {empty ? (
+          <div className="home"><div className="intro">{intro}</div>{composer}</div>
+        ) : (
+          <>
+            <Transcript messages={messages} live={live} selection={selection} onSelect={select} onRetry={onRetry} />
+            {composer}
+          </>
         )}
-        {composer}
       </section>
       <aside className={cx("panel", panelOpen && "panel-open")} aria-label="Documents and sources">
         <IconButton label="Close panel" className="panel-close" onClick={() => onPanelChange(false)}><X /></IconButton>

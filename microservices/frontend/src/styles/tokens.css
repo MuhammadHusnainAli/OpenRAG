@@ -1,12 +1,12 @@
 /* OpenRAG is signposted like a well-run museum.
    Teal (#008080) is what you act on and what is live.
    Violet (#5C4BBA) is what agents and the AI produce: agent identity, research steps, citations.
-   The rail is the sign panel: deep teal ink, white plate for "you are here". */
+   The rail is the sign panel: deep emerald, white plate for "you are here". */
 :root {
   color-scheme: light;
-  --bg: #f6f9f9;
+  --bg: #ffffff;
   --surface: #ffffff;
-  --bg-sunken: #eef4f4;
+  --bg-sunken: #f3f7f6;
   --bg-hover: #e6eeee;
   --bg-selected: #d3e8e7;
   --border: #d8e3e3;
@@ -27,13 +27,13 @@
   --agent-tint: #efedfa;
   --agent-line: #cfc8f0;
 
-  --rail: #0c3a3b;
-  --rail-hover: #164b4c;
-  --rail-tile: #1b5657;
-  --rail-text: #dcecea;
-  --rail-muted: #93bdba;
+  --rail: #0c4a3c;
+  --rail-hover: #155a4a;
+  --rail-tile: #1d6855;
+  --rail-text: #e2f3ec;
+  --rail-muted: #9fcbba;
   --rail-plate: #ffffff;
-  --on-rail-plate: #0c3a3b;
+  --on-rail-plate: #0c4a3c;
 
   --danger: #b42318;
   --danger-tint: #fdecea;
@@ -95,13 +95,13 @@
     --on-agent: #ffffff;
     --agent-tint: #221d42;
     --agent-line: #3d3474;
-    --rail: #082b2c;
-    --rail-hover: #11393a;
-    --rail-tile: #164546;
+    --rail: #08372d;
+    --rail-hover: #10463a;
+    --rail-tile: #185645;
     --rail-text: #d2e6e4;
     --rail-muted: #82aaa7;
     --rail-plate: #e3f1f0;
-    --on-rail-plate: #071e1f;
+    --on-rail-plate: #08372d;
     --danger: #f2978d;
     --danger-tint: #3b1c19;
     --warn: #e9bf72;
@@ -135,13 +135,13 @@
   --on-agent: #ffffff;
   --agent-tint: #221d42;
   --agent-line: #3d3474;
-  --rail: #082b2c;
-  --rail-hover: #11393a;
-  --rail-tile: #164546;
+  --rail: #08372d;
+  --rail-hover: #10463a;
+  --rail-tile: #185645;
   --rail-text: #d2e6e4;
   --rail-muted: #82aaa7;
   --rail-plate: #e3f1f0;
-  --on-rail-plate: #071e1f;
+  --on-rail-plate: #08372d;
   --danger: #f2978d;
   --danger-tint: #3b1c19;
   --warn: #e9bf72;

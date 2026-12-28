@@ -16,3 +16,16 @@ export function Logo({ name = "OpenRAG" }: { name?: string }) {
 
 /** The violet pictogram that marks anything belonging to an agent. */
 export const AgentMark = () => <span className="pict pict-agent" aria-hidden="true"><Bot /></span>;
+
+const initials = (name: string) =>
+  name.trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join("") || "A";
+
+/** An agent's badge: its initials on violet, with a teal dot once a version is live. */
+export function AgentAvatar({ name, live, size = "md" }: { name: string; live?: boolean; size?: "md" | "lg" }) {
+  return (
+    <span className={`agent-avatar agent-avatar-${size}`} aria-hidden="true">
+      {initials(name)}
+      {live && <span className="agent-avatar-live" />}
+    </span>
+  );
+}

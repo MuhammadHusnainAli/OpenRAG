@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react";
+import { Library, MessageSquare, Plus, Rocket, ScrollText } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
@@ -6,6 +6,7 @@ import { useAction, useAgents } from "../api/queries";
 import type { Agent } from "../api/types";
 import { errorText, formatDate } from "../lib";
 import { Badge, Button, Dialog, Empty, LoadError, Skeleton, TextArea, TextField } from "../ui";
+import { AgentAvatar } from "../ui/Logo";
 import { MenuButton } from "./Shell";
 
 const VISIBILITY = { private: "Only you", restricted: "Invited people", public: "Anyone with the link" };
@@ -37,27 +38,34 @@ export function AgentsPage() {
 
 function AgentTable({ agents, owned }: { agents: Agent[]; owned?: boolean }) {
   return (
-    <div className="table-scroll">
-      <table className="table">
-        <thead><tr><th>Name</th><th>Status</th>{owned && <th className="wide-only">Access</th>}<th className="wide-only">Updated</th><th><span className="sr">Actions</span></th></tr></thead>
-        <tbody>
-          {agents.map((a) => (
-            <tr key={a.id}>
-              <td className="cell-main">
-                <Link to={owned ? `/agents/${a.id}` : `/agents/${a.id}/chat`}>{a.name}</Link>
-                {a.description && <span>{a.description}</span>}
-              </td>
-              <td>{a.default_version_id ? <Badge tone="good">Live</Badge> : <Badge>Not live</Badge>}</td>
-              {owned && <td className="wide-only">{VISIBILITY[a.visibility]}</td>}
-              <td className="num wide-only">{formatDate(a.updated_at)}</td>
-              <td className="cell-end">{a.default_version_id && <Link className="btn btn-secondary btn-sm" to={`/agents/${a.id}/chat`}>Chat</Link>}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <ul className="agent-grid">
+      {agents.map((a) => {
+        const live = !!a.default_version_id;
+        return (
+          <li key={a.id} className="agent-card">
+            <div className="agent-card-top">
+              <AgentAvatar name={a.name} live={live} size="lg" />
+              {live ? <Badge tone="good">Live</Badge> : <Badge>Not live</Badge>}
+            </div>
+            <h3><Link className="agent-card-link" to={owned ? `/agents/${a.id}` : `/agents/${a.id}/chat`}>{a.name}</Link></h3>
+            <p className="agent-card-desc">{a.description || "No description yet."}</p>
+            <dl className="agent-card-facts">
+              {owned && <div><dt>Access</dt><dd>{VISIBILITY[a.visibility]}</dd></div>}
+              <div><dt>Updated</dt><dd className="num">{formatDate(a.updated_at)}</dd></div>
+            </dl>
+            {live && <Link className="btn btn-secondary btn-sm agent-card-chat" to={`/agents/${a.id}/chat`}><MessageSquare aria-hidden />Chat</Link>}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
+
+const NEXT: [icon: typeof Plus, title: string, text: string][] = [
+  [Library, "Add documents", "Its knowledge, and the only thing it answers from."],
+  [ScrollText, "Write instructions", "Who it helps and how it answers."],
+  [Rocket, "Test, then go live", "Try it privately, deploy when it answers well."],
+];
 
 function CreateAgent({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const navigate = useNavigate();
@@ -65,15 +73,29 @@ function CreateAgent({ open, onOpenChange }: { open: boolean; onOpenChange: (ope
   const [description, setDescription] = useState("");
   const create = useAction((body: object) => api<Agent>("POST", "/api/agents", body), [["agents"]]);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Create agent">
-      <form onSubmit={(e) => {
-        e.preventDefault();
-        create.mutate({ name: name.trim(), description: description.trim() || null }, { onSuccess: (a) => navigate(`/agents/${a.id}`) });
-      }}>
-        <TextField label="Name" required maxLength={150} autoFocus value={name} onChange={(e) => setName(e.target.value)} error={create.error && errorText(create.error)} />
-        <TextArea label="Description" rows={2} maxLength={2000} hint="People see this before they start a chat." value={description} onChange={(e) => setDescription(e.target.value)} />
-        <div className="actions"><Button type="submit" variant="primary" busy={create.isPending} disabled={!name.trim()}>Create agent</Button></div>
-      </form>
+    <Dialog open={open} onOpenChange={onOpenChange} title="Create agent" wide>
+      <div className="create-agent">
+        <form onSubmit={(e) => {
+          e.preventDefault();
+          create.mutate({ name: name.trim(), description: description.trim() || null }, { onSuccess: (a) => navigate(`/agents/${a.id}`) });
+        }}>
+          <TextField label="Name" required maxLength={150} autoFocus placeholder="HR policy guide" value={name} onChange={(e) => setName(e.target.value)} error={create.error && errorText(create.error)} />
+          <TextArea label="Description" rows={3} maxLength={2000} placeholder="Answers questions about leave, travel and expenses." hint="People see this before they start a chat." value={description} onChange={(e) => setDescription(e.target.value)} />
+          <div className="actions"><Button type="submit" variant="primary" busy={create.isPending} disabled={!name.trim()}>Create agent</Button></div>
+        </form>
+        <aside className="create-preview" aria-label="Preview">
+          <div className="agent-card agent-card-preview">
+            <div className="agent-card-top"><AgentAvatar name={name || "Agent"} size="lg" /><Badge>Not live</Badge></div>
+            <h3>{name.trim() || "Your agent"}</h3>
+            <p className="agent-card-desc">{description.trim() || "Its description appears here."}</p>
+          </div>
+          <ol className="create-next">
+            {NEXT.map(([Icon, title, text]) => (
+              <li key={title}><span className="pict" aria-hidden><Icon /></span><span><strong>{title}</strong><span>{text}</span></span></li>
+            ))}
+          </ol>
+        </aside>
+      </div>
     </Dialog>
   );
 }

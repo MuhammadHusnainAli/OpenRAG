@@ -3,7 +3,7 @@ import { DropdownMenu as Menu } from "radix-ui";
 import { useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
-import { docsPath, queryClient, useAction, useConfig, useDocs, useLibrarySummary, useSession } from "../api/queries";
+import { docsPath, queryClient, useAction, useConfig, useDocs, useLibrarySummary, useMe, useSession } from "../api/queries";
 import type { Session } from "../api/types";
 import { ChatView } from "../chat/ChatView";
 import { Composer } from "../chat/Composer";
@@ -23,6 +23,7 @@ export function ChatPage() {
 }
 
 function Chat({ id, onCreated }: { id?: string; onCreated: (id: string) => void }) {
+  const me = useMe().data;
   const navigate = useNavigate();
   const toast = useToast();
   const config = useConfig().data;
@@ -135,8 +136,8 @@ function Chat({ id, onCreated }: { id?: string; onCreated: (id: string) => void 
             </>
           ) : (
             <>
-              <h2>{inLibrary ? "Ask the company library" : "Add documents, then ask"}</h2>
-              <p>{inLibrary ? `${inLibrary.toLocaleString()} ${inLibrary === 1 ? "document is" : "documents are"} ready to search. You can also add files to this chat only. ` : ""}Answers use only what is in your documents, and every claim links to the passage it came from.</p>
+              <h2>{greeting(me?.display_name)}</h2>
+              <p><strong>{inLibrary ? "Ask the company library." : "Add documents, then ask."}</strong> {inLibrary ? `${inLibrary.toLocaleString()} ${inLibrary === 1 ? "document is" : "documents are"} ready to search. You can also add files to this chat only. ` : ""}Answers use only what is in your documents, and every claim links to the passage it came from.</p>
               <FilePick primary accept={acceptOf(config?.upload_extensions)} onFiles={addFiles}>Choose documents</FilePick>
               {config && (
                 <p className="fine">
@@ -195,4 +196,11 @@ function Rename({ id, title, open, onOpenChange }: {
       </form>
     </Dialog>
   );
+}
+
+function greeting(name?: string | null) {
+  const hour = new Date().getHours();
+  const part = hour < 5 ? "Good evening" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const first = name?.trim().split(/\s+/)[0];
+  return first ? `${part}, ${first}` : part;
 }

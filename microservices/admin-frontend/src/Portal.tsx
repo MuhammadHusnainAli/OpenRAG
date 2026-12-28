@@ -11,6 +11,7 @@ import type { User } from "@openrag/frontend/src/api/types";
 import { cx, errorText } from "@openrag/frontend/src/lib";
 import { Button, Empty, IconButton, LoadError, Notice, Skeleton, TextField, useToast } from "@openrag/frontend/src/ui";
 import { Logo } from "@openrag/frontend/src/ui/Logo";
+import { CollapseButton, useCollapsed } from "@openrag/frontend/src/pages/Shell";
 import { AgentsTab } from "./Agents";
 import { CompaniesTab } from "./Companies";
 import { OverviewTab } from "./Overview";
@@ -43,17 +44,25 @@ function SignIn() {
     } catch (err) { setError(err); setBusy(false); }
   };
   return (
-    <main className="center">
+    <main className="auth">
       <div className="auth-form">
         <Logo />
         <h1>Sign in to administration</h1>
+        <p className="muted">For your company's admins and the server's operator.</p>
         <form onSubmit={(e) => void submit(e)}>
           {error != null && <Notice>{errorText(error)}</Notice>}
           <TextField label="Email" type="email" autoComplete="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
           <TextField label="Password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
           <Button type="submit" variant="primary" busy={busy}>Sign in</Button>
         </form>
-        <p className="muted">You use Google, Microsoft or GitHub? Sign in to OpenRAG first, then open this page again.</p>
+        <p className="auth-foot">You use Google, Microsoft or GitHub? Sign in to OpenRAG first, then open this page again.</p>
+      </div>
+      <div className="specimen admin-specimen" aria-hidden="true">
+        <ul className="admin-points">
+          {ADMIN_POINTS.map(([Icon, title, text]) => (
+            <li key={title}><span className="pict" aria-hidden><Icon /></span><span><strong>{title}</strong><span>{text}</span></span></li>
+          ))}
+        </ul>
       </div>
     </main>
   );
@@ -64,10 +73,17 @@ const TAB_ICONS: Record<string, LucideIcon> = {
   guardrails: ShieldCheck, settings: Settings, companies: Building2,
 };
 
+const ADMIN_POINTS: [LucideIcon, string, string][] = [
+  [Users, "People and roles", "Invite colleagues, change roles, block access."],
+  [Gauge, "Usage and limits", "Tokens per person over 5 hours, 24 hours and 7 days."],
+  [ShieldCheck, "Quality and guardrails", "Ratings, feedback and every guardrail event."],
+];
+
 function Administration({ me }: { me: User }) {
   const [params, setParams] = useSearchParams();
   const toast = useToast();
   const [nav, setNav] = useState(false);
+  const [collapsed, setCollapsed] = useCollapsed();
   const appUrl = usePortal().data?.app_url;
   useEffect(() => {
     if (!nav) return;
@@ -107,11 +123,12 @@ function Administration({ me }: { me: User }) {
   const current = tabs.find((t) => t.value === params.get("tab"))?.value ?? first.value;
   const choose = (tab: string) => { setParams({ tab }, { replace: true }); setNav(false); };
   return (
-    <Tabs.Root value={current} onValueChange={choose} orientation="vertical" className="shell">
+    <Tabs.Root value={current} onValueChange={choose} orientation="vertical" className={cx("shell", collapsed && "shell-collapsed")}>
         <a className="skip" href="#main">Skip to content</a>
         <nav className={cx("side", nav && "side-open")} aria-label="Administration">
           <div className="side-top">
             <Logo />
+            <CollapseButton collapsed={collapsed} onClick={() => setCollapsed(!collapsed)} />
             <IconButton label="Close navigation" className="nav-toggle" onClick={() => setNav(false)}><X /></IconButton>
           </div>
           <p className="side-label">{me.role === "admin" ? `${me.company} administration` : "Server administration"}</p>
@@ -119,15 +136,15 @@ function Administration({ me }: { me: User }) {
             {tabs.map((t) => {
               const Icon = TAB_ICONS[t.value] ?? LayoutDashboard;
               return (
-                <Tabs.Trigger key={t.value} value={t.value} className="side-link">
-                  <span className={cx("pict", t.value === "agents" && "pict-agent")} aria-hidden><Icon /></span>{t.label}
+                <Tabs.Trigger key={t.value} value={t.value} className="side-link" title={t.label}>
+                  <span className={cx("pict", t.value === "agents" && "pict-agent")} aria-hidden><Icon /></span><span className="side-text">{t.label}</span>
                 </Tabs.Trigger>
               );
             })}
           </Tabs.List>
           <div className="side-foot">
-            {appUrl && <a className="side-link" href={appUrl}><span className="pict" aria-hidden><ExternalLink /></span>Open OpenRAG</a>}
-            <button type="button" className="side-link" onClick={() => void signOut()}><span className="pict" aria-hidden><LogOut /></span>Sign out</button>
+            {appUrl && <a className="side-link" href={appUrl}><span className="pict" aria-hidden><ExternalLink /></span><span className="side-text">Open OpenRAG</span></a>}
+            <button type="button" className="side-link" onClick={() => void signOut()}><span className="pict" aria-hidden><LogOut /></span><span className="side-text">Sign out</span></button>
           </div>
         </nav>
         {nav && <button type="button" className="scrim" aria-label="Close navigation" onClick={() => setNav(false)} />}

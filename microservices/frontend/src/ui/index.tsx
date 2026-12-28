@@ -90,8 +90,9 @@ export function Select(props: FieldProps & SelectHTMLAttributes<HTMLSelectElemen
 }
 
 export function Dialog({
-  open, onOpenChange, title, description, children,
+  open, onOpenChange, title, description, children, wide,
 }: {
+  wide?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
@@ -102,7 +103,7 @@ export function Dialog({
     <RDialog.Root open={open} onOpenChange={onOpenChange}>
       <RDialog.Portal>
         <RDialog.Overlay className="overlay" />
-        <RDialog.Content className="dialog" {...(description ? {} : { "aria-describedby": undefined })}>
+        <RDialog.Content className={cx("dialog", wide && "dialog-wide")} {...(description ? {} : { "aria-describedby": undefined })}>
           <div className="dialog-head">
             <RDialog.Title>{title}</RDialog.Title>
             <RDialog.Close asChild><IconButton label="Close"><X /></IconButton></RDialog.Close>

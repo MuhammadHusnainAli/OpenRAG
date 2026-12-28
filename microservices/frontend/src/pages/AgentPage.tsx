@@ -1,4 +1,4 @@
-import { ChevronRight, Search, Trash2 } from "lucide-react";
+import { Check, ChevronRight, Circle, Library, ScrollText, Search, ShieldCheck, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
@@ -15,7 +15,7 @@ import { GUARDRAILS } from "../ui/guardrails";
 import { AgentChat } from "./AgentChatPage";
 import { AgentQuality } from "./AgentQuality";
 import { FilePick } from "./ChatPage";
-import { AgentMark } from "../ui/Logo";
+import { AgentAvatar } from "../ui/Logo";
 import { MenuButton } from "./Shell";
 
 export function AgentPage() {
@@ -35,10 +35,13 @@ export function AgentPage() {
   const live = versions.data.find((v) => v.id === agent.data.default_version_id);
   return (
     <div className="builder">
-      <header className="bar">
+      <header className="bar agent-bar">
         <MenuButton />
-        <AgentMark />
-        <h1 className="bar-title">{agent.data.name}</h1>
+        <AgentAvatar name={agent.data.name} live={!!live} />
+        <div className="agent-title">
+          <h1 className="bar-title">{agent.data.name}</h1>
+          <p>{agent.data.description || "No description yet"}</p>
+        </div>
         {live ? <Badge tone="good">Version {live.version_number} live</Badge> : <Badge>Not live</Badge>}
         <span className="grow" />
         {live && <Link className="btn btn-secondary btn-sm" to={`/agents/${id}/chat`}>Open chat</Link>}
@@ -99,53 +102,93 @@ function Build({ agent, draft }: { agent: Agent; draft: Version }) {
   const addFiles = (files: File[]) => void uploader.add(files, () => Promise.resolve(docsPath.agent(agent.id)));
   const known = docs.data ?? [];
   const defaultModel = `Server default${models ? ` (${models.default})` : ""}`;
+  const ready = known.filter((d) => d.status === "ready").length;
+  const steps: [done: boolean, label: string, detail: string][] = [
+    [!!draft.system_prompt.trim(), "Instructions", draft.system_prompt.trim() ? "Saved" : "Not written yet"],
+    [ready > 0, "Knowledge", ready ? `${ready} ${ready === 1 ? "document" : "documents"} ready` : "No documents yet"],
+    [!!agent.default_version_id, "Live", agent.default_version_id ? "People can use it" : "Deploy when it answers well"],
+  ];
   return (
     <div className="split">
       <DropZone className="split-form" onFiles={addFiles}>
-        <form onSubmit={(e) => { e.preventDefault(); save.mutate(undefined, { onSuccess: () => toast("Draft saved") }); }}>
-          <TextArea label="Instructions" rows={9} maxLength={20000} value={prompt} onChange={(e) => setPrompt(e.target.value)}
-            placeholder="You help new employees understand our HR policies. Keep answers short and name the policy section."
-            hint="Role, audience and tone. Citing sources and staying within the documents is always on." />
-          {models?.allowed.length ? (
-            <Select label="Model" value={model} onChange={(e) => setModel(e.target.value)}>
-              <option value="">{defaultModel}</option>
-              {models.allowed.map((m) => <option key={m} value={m}>{m}</option>)}
-            </Select>
-          ) : (
-            <TextField label="Model" value={model} maxLength={128} placeholder={defaultModel} onChange={(e) => setModel(e.target.value)}
-              hint={models && `Leave empty for the default, or enter another ${models.provider}/ model.`} />
-          )}
-          <details className="trace"><summary><ChevronRight aria-hidden />Guardrails{countRules(guardrails) > 0 && ` (${countRules(guardrails)} added)`}</summary>
-            <div className="rules">
-            <p className="muted">These are added to what your company's admin switched on. An agent can be stricter than the company, not looser.</p>
-            <fieldset className="choices"><legend className="sr">Guardrails</legend>
-              {GUARDRAILS.map(([key, title, text]) => (
-                <label key={key} className="choice">
-                  <input type="checkbox" checked={rules[key]} onChange={(e) => setRules({ ...rules, [key]: e.target.checked })} />
-                  <span>{title}<span>{text}</span></span>
-                </label>
-              ))}
-            </fieldset>
-            <TextArea label="Topics it doesn't talk about" rows={3} value={topics} onChange={(e) => setTopics(e.target.value)}
-              placeholder={"Salaries of other people\nLegal advice"} hint="One per line, at most 20. Every question is checked with a short AI call first." />
-            <TextArea label="What it says instead" rows={2} maxLength={500} value={rules.refusal} onChange={(e) => setRules({ ...rules, refusal: e.target.value })}
-              hint="For blocked topics and answers without support. Empty uses a standard sentence in English." />
-            </div>
-          </details>
+        <ol className="setup" aria-label="Setup">
+          {steps.map(([done, label, detail]) => (
+            <li key={label} className={cx("setup-step", done && "setup-done")}>
+              <span className="setup-mark" aria-hidden>{done ? <Check /> : <Circle />}</span>
+              <span><strong>{label}</strong><span>{detail}</span></span>
+            </li>
+          ))}
+        </ol>
+        <form className="build" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined, { onSuccess: () => toast("Draft saved") }); }}>
+          <section className="build-card">
+            <header className="build-head">
+              <span className="pict pict-agent" aria-hidden><ScrollText /></span>
+              <div><h2>Instructions</h2><p>Who it helps, what it covers and how it answers.</p></div>
+            </header>
+            {!prompt.trim() && (
+              <div className="starters" role="group" aria-label="Start from an example">
+                <span className="muted">Start from</span>
+                {STARTERS.map(([label, text]) => (
+                  <button key={label} type="button" className="starter" onClick={() => setPrompt(text)}>{label}</button>
+                ))}
+              </div>
+            )}
+            <TextArea label="Instructions" rows={9} maxLength={20000} value={prompt} onChange={(e) => setPrompt(e.target.value)}
+              placeholder="You help new employees understand our HR policies. Keep answers short and name the policy section."
+              hint="Role, audience and tone. Citing sources and staying within the documents is always on." />
+            {models?.allowed.length ? (
+              <Select label="Model" value={model} onChange={(e) => setModel(e.target.value)}>
+                <option value="">{defaultModel}</option>
+                {models.allowed.map((m) => <option key={m} value={m}>{m}</option>)}
+              </Select>
+            ) : (
+              <TextField label="Model" value={model} maxLength={128} placeholder={defaultModel} onChange={(e) => setModel(e.target.value)}
+                hint={models && `Leave empty for the default, or enter another ${models.provider}/ model.`} />
+            )}
+          </section>
+          <section className="build-card">
+            <header className="build-head">
+              <span className="pict" aria-hidden><ShieldCheck /></span>
+              <div><h2>Guardrails{countRules(guardrails) > 0 && <span className="build-count">{countRules(guardrails)} added</span>}</h2>
+                <p>Added to what your company's admin switched on. An agent can be stricter than the company, not looser.</p></div>
+            </header>
+            <details className="trace"><summary><ChevronRight aria-hidden />Choose guardrails</summary>
+              <div className="rules">
+                <fieldset className="choices"><legend className="sr">Guardrails</legend>
+                  {GUARDRAILS.map(([key, title, text]) => (
+                    <label key={key} className="choice">
+                      <input type="checkbox" checked={rules[key]} onChange={(e) => setRules({ ...rules, [key]: e.target.checked })} />
+                      <span>{title}<span>{text}</span></span>
+                    </label>
+                  ))}
+                </fieldset>
+                <TextArea label="Topics it doesn't talk about" rows={3} value={topics} onChange={(e) => setTopics(e.target.value)}
+                  placeholder={"Salaries of other people\nLegal advice"} hint="One per line, at most 20. Every question is checked with a short AI call first." />
+                <TextArea label="What it says instead" rows={2} maxLength={500} value={rules.refusal} onChange={(e) => setRules({ ...rules, refusal: e.target.value })}
+                  hint="For blocked topics and answers without support. Empty uses a standard sentence in English." />
+              </div>
+            </details>
+          </section>
           {save.error && <Notice>{errorText(save.error)}</Notice>}
-          <div className="actions actions-start">
+          <div className={cx("save-bar", dirty && "save-bar-dirty")}>
+            <span className="muted">{dirty ? "You have unsaved changes" : "All changes saved"}</span>
             <Button type="submit" variant="primary" disabled={!dirty} busy={save.isPending}>Save draft</Button>
-            {dirty && <span className="muted">Unsaved changes</span>}
           </div>
         </form>
-        <section className="block">
-          <div className="block-head"><h2>Documents</h2><FilePick accept={acceptOf(config?.upload_extensions)} onFiles={addFiles}>Add documents</FilePick></div>
+        <section className="build-card">
+          <header className="build-head">
+            <span className="pict" aria-hidden><Library /></span>
+            <div><h2>Knowledge</h2><p>The agent answers only from documents you add here. Drop files anywhere on this side.</p></div>
+            <FilePick accept={acceptOf(config?.upload_extensions)} onFiles={addFiles}>Add documents</FilePick>
+          </header>
           {docs.isPending ? <Skeleton /> : docs.error ? <LoadError error={errorText(docs.error)} retry={() => docs.refetch()} /> :
-            known.length + uploader.pending.length === 0 ? <p className="muted">The agent can only answer from documents you add here.</p> : (
+            known.length + uploader.pending.length === 0 ? (
+              <p className="build-empty">No documents yet. PDF, Word, PowerPoint, Excel, CSV, HTML, Markdown and text work.</p>
+            ) : (
               <DocumentList docs={known} pending={uploader.pending} basePath={docsPath.agent(agent.id)} />
             )}
         </section>
-        {known.some((d) => d.status === "ready") && <Retrieval agentId={agent.id} versionId={draft.id} />}
+        {ready > 0 && <Retrieval agentId={agent.id} versionId={draft.id} />}
       </DropZone>
       <div className="split-chat">
         <AgentChat agentId={agent.id} agent={agent} owned versionId={draft.id} header={<h2 className="bar-title">Test chat</h2>} />
@@ -154,14 +197,22 @@ function Build({ agent, draft }: { agent: Agent; draft: Version }) {
   );
 }
 
+const STARTERS: [label: string, text: string][] = [
+  ["HR helper", "You help employees understand our HR policies: leave, benefits, travel and expenses. Answer in two or three short sentences, name the policy and section, and say who to contact when the documents don't cover a question."],
+  ["Support desk", "You help customers solve problems with our products using the manuals and help articles. Give numbered steps, keep a friendly tone, and suggest contacting support when the documents don't have the answer."],
+  ["Policy lookup", "You find exact rules in our policies and contracts. Quote the relevant wording, give the document and section, and never guess beyond what the text says."],
+];
+
 function Retrieval({ agentId, versionId }: { agentId: string; versionId: string }) {
   const [query, setQuery] = useState("");
   const search = useAction((q: string) =>
     api<SearchHit[]>("POST", `/api/agents/${agentId}/versions/${versionId}/search`, { query: q, top_k: 5 }));
   return (
-    <section className="block">
-      <h2>Check what it finds</h2>
-      <p className="muted">See the passages behind a question without using the model.</p>
+    <section className="build-card">
+      <header className="build-head">
+        <span className="pict" aria-hidden><Search /></span>
+        <div><h2>Check what it finds</h2><p>See the passages behind a question without using the model.</p></div>
+      </header>
       <form className="inline" onSubmit={(e) => { e.preventDefault(); search.mutate(query.trim()); }}>
         <input className="input" aria-label="Question to look up" placeholder="A question your users might ask" required maxLength={2000} value={query} onChange={(e) => setQuery(e.target.value)} />
         <Button type="submit" busy={search.isPending} disabled={!query.trim()}><Search aria-hidden />Find passages</Button>
