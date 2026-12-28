@@ -6,6 +6,7 @@ import type { User } from "@openrag/frontend/src/api/types";
 import { errorText } from "@openrag/frontend/src/lib";
 import { Button, Empty, LoadError, Notice, Skeleton, TabPanel, Tabs, TextField, useToast } from "@openrag/frontend/src/ui";
 import { Logo } from "@openrag/frontend/src/ui/Logo";
+import { AgentsTab } from "./Agents";
 import { CompaniesTab } from "./Companies";
 import { OverviewTab } from "./Overview";
 import { PeopleTab } from "./People";
@@ -71,6 +72,7 @@ function Administration({ me }: { me: User }) {
     ...(me.role === "admin" ? [
       { value: "overview", label: "Overview", panel: <OverviewTab /> },
       { value: "people", label: "People", panel: <PeopleTab /> },
+      { value: "agents", label: "Agents", panel: <AgentsTab /> },
       { value: "usage", label: "Usage", panel: <UsageTab /> },
       { value: "feedback", label: "Feedback", panel: <FeedbackTab /> },
       { value: "guardrails", label: "Guardrails", panel: <GuardrailsTab /> },
@@ -83,7 +85,7 @@ function Administration({ me }: { me: User }) {
   const current = tabs.find((t) => t.value === params.get("tab"))?.value ?? first.value;
   return (
     <main className="admin">
-      <header className="bar"><Logo /><h1 className="bar-title">{me.role === "admin" ? me.company : "Server"}</h1>{actions}</header>
+      <header className="bar"><Logo /><h1 className="bar-title">{me.role === "admin" ? me.company : "Server"}</h1><span className="grow" />{actions}</header>
       <Tabs label="Administration" value={current} onChange={(tab) => setParams({ tab }, { replace: true })} tabs={tabs}>
         {tabs.map((t) => <TabPanel key={t.value} value={t.value}><div className="page">{t.panel}</div></TabPanel>)}
       </Tabs>

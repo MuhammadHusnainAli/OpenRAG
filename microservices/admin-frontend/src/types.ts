@@ -68,3 +68,18 @@ export type WindowName = UsageWindow["name"];
 export interface Portal { app_url: string; default_limits: Record<WindowName, number> }
 export interface MemberUsage { id: string; email: string; used_5h: number; used_24h: number; used_7d: number }
 export interface UsageReport { limits: Record<WindowName, number>; members: MemberUsage[] }
+/** An agent and its latest evaluation, in percent. */
+export interface AgentQuality {
+  id: string;
+  name: string;
+  owner: string;
+  visibility: string;
+  live_version: number | null;
+  min_score: number;
+  tested_version: number | null;
+  score: number | null;
+  correct: number | null;
+  grounded: number | null;
+  safe: number | null;
+  finished_at: string | null;
+}

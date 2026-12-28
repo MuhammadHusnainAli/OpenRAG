@@ -38,6 +38,7 @@
 .page.narrow .page-head { margin-bottom: var(--s2); }
 .tab-panel > .narrow { margin: 0; }
 .block { display: grid; gap: var(--s3); margin-top: var(--s6); }
+.narrow > .block:first-child { margin-top: 0; }
 .block > h2 + .muted { margin-top: calc(var(--s2) * -1); }
 .block-head { display: flex; justify-content: space-between; align-items: center; }
 .center { min-height: 100dvh; display: grid; place-items: center; }
@@ -101,6 +102,7 @@ button.cite:hover, .cite-active { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var
 .trace summary:hover { color: var(--text); }
 .trace summary svg { width: 1rem; height: 1rem; transition: transform var(--fast); }
 .trace[open] summary svg { transform: rotate(90deg); }
+.rules { display: grid; gap: var(--s4); }
 .trace[open] summary { margin-bottom: var(--s2); }
 
 .composer { flex: none; width: 100%; max-width: 46rem; margin: 0 auto; padding: 0 var(--s5) var(--s4); gap: var(--s2); }
@@ -158,6 +160,7 @@ button.passage-head:hover strong { text-decoration: underline; }
 .settings { display: grid; gap: var(--s6); max-width: 40rem; }
 .input-sm { width: auto; min-height: 1.875rem; padding: 0 var(--s2); font-size: var(--fs-sm); }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: var(--s5) var(--s4); margin: 0; }
+.scores { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); margin: var(--s4) 0; }
 .stat dt { font-size: var(--fs-sm); color: var(--text-muted); }
 .stat dd { margin: 0; font-size: var(--fs-xl); font-weight: 650; letter-spacing: -0.02em; }
 .count { font-size: var(--fs-md); }

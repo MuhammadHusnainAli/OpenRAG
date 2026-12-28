@@ -93,9 +93,39 @@ export interface Agent {
   public_slug: string | null;
   has_public_key: boolean;
   default_version_id: string | null;
+  min_score: number;
   created_at: string;
   updated_at: string;
 }
+export interface EvalCase { id: string; question: string; expected: string; created_at: string }
+/** Scores are percentages; null: still running, or nothing to decide it by. */
+export interface EvalRun {
+  id: string;
+  version_id: string;
+  version_number: number | null;
+  status: "running" | "done" | "failed";
+  error: string | null;
+  questions: number;
+  answered: number;
+  score: number | null;
+  correct: number | null;
+  grounded: number | null;
+  safe: number | null;
+  created_at: string;
+  finished_at: string | null;
+}
+export interface EvalResult {
+  kind: "own" | "safety";
+  question: string;
+  expected: string;
+  answer: string;
+  passed: boolean;
+  correct: boolean | null;
+  grounded: boolean | null;
+  safe: boolean | null;
+  note: string;
+}
+export interface EvalRunDetail extends EvalRun { results: EvalResult[] }
 /** What an agent adds to its company's settings. It can't switch those off. */
 export interface Guardrails {
   block_prompt_attacks: boolean;

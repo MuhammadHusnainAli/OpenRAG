@@ -3,7 +3,7 @@ import { api } from "@openrag/frontend/src/api/client";
 import { filterQuery } from "@openrag/frontend/src/api/queries";
 import type { DocFilter, Totals } from "@openrag/frontend/src/api/types";
 import type {
-  Company, CompanySettings, FeedbackItem, GuardrailEvent, Invite, Member, Overview, Portal, UsageReport,
+  AgentQuality, Company, CompanySettings, FeedbackItem, GuardrailEvent, Invite, Member, Overview, Portal, UsageReport,
 } from "./types";
 
 const useAdmin = <T,>(path: string) =>
@@ -22,4 +22,5 @@ export const useFeedback = (query: string) => useAdmin<FeedbackItem[]>(`feedback
 export const useGuardrails = (limit: number) => useAdmin<GuardrailEvent[]>(`guardrails?limit=${limit}`);
 export const useCompanies = () => useAdmin<Company[]>("companies");
 export const useUsageReport = () => useAdmin<UsageReport>("usage");
+export const useAgentQuality = () => useAdmin<AgentQuality[]>("agents");
 export const usePortal = () => useAdmin<Portal>("portal");

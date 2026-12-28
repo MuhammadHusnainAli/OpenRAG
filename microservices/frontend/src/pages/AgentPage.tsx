@@ -13,6 +13,7 @@ import {
 } from "../ui";
 import { GUARDRAILS } from "../ui/guardrails";
 import { AgentChat } from "./AgentChatPage";
+import { AgentQuality } from "./AgentQuality";
 import { FilePick } from "./ChatPage";
 import { MenuButton } from "./Shell";
 
@@ -43,12 +44,13 @@ export function AgentPage() {
       </header>
       <Tabs label="Agent" value={tab} onChange={(v) => setParams({ tab: v }, { replace: true })}
         tabs={[
-          { value: "build", label: "Build" }, { value: "versions", label: "Versions" },
+          { value: "build", label: "Build" }, { value: "quality", label: "Quality" }, { value: "versions", label: "Versions" },
           { value: "sharing", label: "Sharing" }, { value: "settings", label: "Details" },
         ]}>
         <TabPanel value="build">
           {draft ? <Build key={draft.id} agent={agent.data} draft={draft} /> : <NoDraft agentId={id} live={live} />}
         </TabPanel>
+        <TabPanel value="quality"><AgentQuality agent={agent.data} versions={versions.data} /></TabPanel>
         <TabPanel value="versions"><Versions agent={agent.data} versions={versions.data} /></TabPanel>
         <TabPanel value="sharing"><Sharing key={agent.data.visibility} agent={agent.data} /></TabPanel>
         <TabPanel value="settings"><Details agent={agent.data} /></TabPanel>
@@ -112,6 +114,7 @@ function Build({ agent, draft }: { agent: Agent; draft: Version }) {
               hint={models && `Leave empty for the default, or enter another ${models.provider}/ model.`} />
           )}
           <details className="trace"><summary><ChevronRight aria-hidden />Guardrails{countRules(guardrails) > 0 && ` (${countRules(guardrails)} added)`}</summary>
+            <div className="rules">
             <p className="muted">These are added to what your company's admin switched on. An agent can be stricter than the company, not looser.</p>
             <fieldset className="choices"><legend className="sr">Guardrails</legend>
               {GUARDRAILS.map(([key, title, text]) => (
@@ -125,6 +128,7 @@ function Build({ agent, draft }: { agent: Agent; draft: Version }) {
               placeholder={"Salaries of other people\nLegal advice"} hint="One per line, at most 20. Every question is checked with a short AI call first." />
             <TextArea label="What it says instead" rows={2} maxLength={500} value={rules.refusal} onChange={(e) => setRules({ ...rules, refusal: e.target.value })}
               hint="For blocked topics and answers without support. Empty uses a standard sentence in English." />
+            </div>
           </details>
           {save.error && <Notice>{errorText(save.error)}</Notice>}
           <div className="actions actions-start">

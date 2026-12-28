@@ -4,7 +4,7 @@ import {
 } from "@tanstack/react-query";
 import { api, ApiError } from "./client";
 import type {
-  Agent, ApiKey, Config, Doc, DocFilter, Grant, LibraryPage, Models, PublicAgent, Session,
+  Agent, ApiKey, Config, Doc, DocFilter, EvalCase, EvalRun, EvalRunDetail, Grant, LibraryPage, Models, PublicAgent, Session,
   SessionDetail, Totals, Usage, User, Version,
 } from "./types";
 
@@ -95,6 +95,20 @@ export const useVersions = (id: string) =>
   useQuery({ queryKey: ["agent", id, "versions"], queryFn: get<Version[]>(`/api/agents/${id}/versions`) });
 export const useGrants = (id: string) =>
   useQuery({ queryKey: ["agent", id, "access"], queryFn: get<Grant[]>(`/api/agents/${id}/access`) });
+export const useEvalCases = (id: string) =>
+  useQuery({ queryKey: ["agent", id, "cases"], queryFn: get<EvalCase[]>(`/api/agents/${id}/evals/cases`) });
+export const useEvalRuns = (id: string) =>
+  useQuery({
+    queryKey: ["agent", id, "runs"],
+    queryFn: get<EvalRun[]>(`/api/agents/${id}/evals/runs`),
+    refetchInterval: (q) => (q.state.data?.some((r) => r.status === "running") ? 3000 : false),
+  });
+export const useEvalRun = (id: string, runId: string) =>
+  useQuery({
+    queryKey: ["agent", id, "runs", runId],
+    queryFn: get<EvalRunDetail>(`/api/agents/${id}/evals/runs/${runId}`),
+    refetchInterval: (q) => (q.state.data?.status === "running" ? 2000 : false),
+  });
 export const usePublicAgent = (slug: string) =>
   useQuery({ queryKey: ["public", slug], queryFn: get<PublicAgent>(`/api/agents/public/${slug}`) });
 export const useUsage = () =>
