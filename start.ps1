@@ -194,7 +194,7 @@ function Start-Stack {
     Write-Host "OpenRAG is running at $url" -ForegroundColor Green
     $port = Get-Setting 'ADMIN_PORT'
     if (-not $port) { $port = '5006' }
-    Write-Host "Administration:       http://localhost:$port/admin/ on this machine, or /admin/ at the address above"
+    Write-Host "Administration has its own address: http://localhost:$port"
     Write-Host 'Stop it with .\start.ps1 stop'
 }
 

@@ -203,7 +203,7 @@ start() {
   say ""
   say "OpenRAG is running at ${url:-http://localhost:${port:-5000}}"
   port=$(get ADMIN_PORT)
-  say "Administration:       http://localhost:${port:-5006}/admin/ on this machine, or /admin/ at the address above"
+  say "Administration has its own address: http://localhost:${port:-5006}"
   say "Stop it with ./start.sh stop"
 }
 

@@ -1,10 +1,11 @@
-"""Writes the gateway's routes from the APIs themselves.
+"""Writes the gateway's routes from the API itself.
 
-    python -m admin_api.gateway /gateway/routes.yml
+    python -m app.gateway /gateway/routes.yml
 
 Runs on every `docker compose up`, so an endpoint that was added to the code is reachable
 through Kong after the next start, and one that was removed no longer is. Everything else
-under /api is refused by the gateway. What may be done with a route (how often, how large,
+under /api is refused by the gateway. Administration isn't here at all: it has a port of
+its own. What may be done with a route (how often, how large,
 from where) is decided by the Kong service it belongs to, see infra/kong/kong.yml.
 """
 
@@ -28,12 +29,9 @@ _SERVICES = {
     "upload": "uploads",
     "library": "uploads",
 }
-_ADMIN = "/api/admin/"
 
 
 def service_for(method: str, path: str) -> str:
-    if path.startswith(_ADMIN):
-        return "admin-api"
     kind = spec_for(method, path)
     return _SERVICES.get(kind[0], "api") if kind else "api"
 
@@ -51,11 +49,8 @@ def _endpoints(app: FastAPI) -> list[tuple[str, set[str]]]:
     ]
 
 
-def gateway_routes(main_app: FastAPI, admin_app: FastAPI) -> list[dict]:
-    # the admin service also answers sign-in and health; those go to the main API
-    endpoints = [("/mcp", {"GET", "POST", "DELETE"}), *_endpoints(main_app)] + [
-        (path, methods) for path, methods in _endpoints(admin_app) if path.startswith(_ADMIN)
-    ]
+def gateway_routes(app: FastAPI) -> list[dict]:
+    endpoints = [("/mcp", {"GET", "POST", "DELETE"}), *_endpoints(app)]
     grouped: dict[tuple[str, str], set[str]] = defaultdict(set)
     for path, methods in endpoints:
         for method in methods:
@@ -79,10 +74,9 @@ def gateway_routes(main_app: FastAPI, admin_app: FastAPI) -> list[dict]:
 
 
 def main(target: str) -> None:
-    from admin_api.main import app as admin_app
-    from app.main import app as main_app
+    from app.main import app
 
-    routes = gateway_routes(main_app, admin_app)
+    routes = gateway_routes(app)
     with open(target, "w", encoding="utf-8") as file:       # JSON is YAML too
         json.dump({"_format_version": "3.0", "routes": routes}, file, indent=1)
     print(f"{len(routes)} routes for the gateway")

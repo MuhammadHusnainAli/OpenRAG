@@ -267,8 +267,9 @@ services:
     restart: unless-stopped
     networks: [gateway]
 
-  # The admin portal and its API: apart from the app, so they can be restricted or stopped
-  # on their own. Both ports only answer on this machine.
+  # The admin portal and its API: apart from the app, with a port of their own, so they can be
+  # restricted or stopped on their own. The app's port has no trace of them. Both only answer
+  # on this machine; ADMIN_BIND opens the portal to a network.
   admin-backend:
     image: openrag-admin-backend
     build:
@@ -291,14 +292,14 @@ services:
       retries: 5
       start_period: 40s
     restart: unless-stopped
-    networks: [data, edge, gateway]
+    networks: [data, edge]
 
   admin-frontend:
     build:
       context: ./microservices
       dockerfile: admin-frontend/Dockerfile
     ports:
-      - "127.0.0.1:${ADMIN_PORT:-5006}:8080"
+      - "${ADMIN_BIND:-127.0.0.1}:${ADMIN_PORT:-5006}:8080"
     depends_on:
       admin-backend: { condition: service_healthy }
     healthcheck:
@@ -307,7 +308,7 @@ services:
       timeout: 3s
       retries: 5
     restart: unless-stopped
-    networks: [edge, gateway]
+    networks: [edge]
 
   # The gateway: the only service reachable from outside. Its limits are in
   # infra/kong/kong.yml, its API routes come from the code.
@@ -353,7 +354,6 @@ services:
       kong-migrations: { condition: service_completed_successfully }
       backend:         { condition: service_healthy }
       frontend:        { condition: service_healthy }
-      admin-frontend:  { condition: service_healthy }
     healthcheck:
       test: ["CMD", "kong", "health"]
       interval: 5s
@@ -361,16 +361,16 @@ services:
       retries: 10
     restart: unless-stopped
 
-  # Lists the APIs' endpoints for the gateway, from the code, on every start.
+  # Lists the API's endpoints for the gateway, from the code, on every start.
   gateway-routes:
-    image: openrag-admin-backend      # contains both APIs
-    pull_policy: never                # built by the `admin-backend` service
+    image: openrag-backend
+    pull_policy: never                # built by the `backend` service
     environment:
       <<: *backend-env
       LITELLM_LOCAL_MODEL_COST_MAP: "True"      # it has no network to fetch one
     volumes:
       - gatewayroutes:/gateway
-    command: ["python", "-m", "admin_api.gateway", "/gateway/routes.yml"]
+    command: ["python", "-m", "app.gateway", "/gateway/routes.yml"]
     network_mode: none
     restart: "no"
 
@@ -385,7 +385,6 @@ services:
       DECK_LIMIT_AI: ${GATEWAY_LIMIT_AI:-240}
       DECK_LIMIT_UPLOADS: ${GATEWAY_LIMIT_UPLOADS:-1500}
       DECK_MAX_BODY_MB: ${GATEWAY_MAX_BODY_MB:-60}
-      DECK_ADMIN_ALLOWED_IPS: ${ADMIN_ALLOWED_IPS:-0.0.0.0/0, "::/0"}
     volumes:
       - ./infra/kong/kong.yml:/kong.yml:ro
       - gatewayroutes:/gateway:ro

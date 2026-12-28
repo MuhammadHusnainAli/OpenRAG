@@ -1,10 +1,10 @@
-# The gateway's policies: for each kind of request, how many per minute and address, how
-# large, and from where. `kong-config` writes them to Kong's database on every start and
+# The gateway's policies: for each kind of request, how many per minute and address, and
+# how large. `kong-config` writes them to Kong's database on every start and
 # removes whatever isn't listed, so change this file, not Kong Manager.
 #
 # The API routes aren't here. `gateway-routes` derives them from the code on every start
-# (microservices/admin-backend/admin_api/gateway.py) and puts each under one of the services
-# sign-in, ai, uploads, api and admin-api. DECK_* values come from docker-compose.yml.
+# (microservices/backend/src/app/gateway.py) and puts each under one of the services sign-in,
+# ai, uploads and api. Administration isn't reachable here: it has its own port. DECK_* values come from docker-compose.yml.
 #
 # The API has narrower limits of its own (RATE_LIMIT_* in .env). These here stop a flood
 # before it reaches the API and the database.
@@ -84,37 +84,6 @@ services:
           error_message: Too many requests. Try again in a minute.
       - name: request-size-limiting
         config: { allowed_payload_size: 2, size_unit: megabytes }
-
-  # the admin portal's API
-  - name: admin-api
-    url: http://admin-backend:8000
-    connect_timeout: 5000
-    retries: 1                  # only when no connection was made
-    plugins:
-      - name: ip-restriction
-        config: { allow: [${{ env "DECK_ADMIN_ALLOWED_IPS" }}], status: 403, message: Not allowed from this address. }
-      - name: rate-limiting
-        config:
-          minute: 300
-          limit_by: ip
-          policy: local
-          fault_tolerant: true
-          hide_client_headers: true   # the API sends its own, narrower limits
-          error_message: Too many requests. Try again in a minute.
-      - name: request-size-limiting
-        config: { allowed_payload_size: 1, size_unit: megabytes }
-
-  - name: admin-frontend
-    url: http://admin-frontend:8080
-    routes:
-      - name: admin
-        paths: ["~/admin$", "~/admin/"]
-        protocols: [http, https]
-        strip_path: false
-        preserve_host: true
-    plugins:
-      - name: ip-restriction
-        config: { allow: [${{ env "DECK_ADMIN_ALLOWED_IPS" }}], status: 403, message: Not allowed from this address. }
 
   - name: frontend
     url: http://frontend:8080

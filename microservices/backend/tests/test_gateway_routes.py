@@ -5,12 +5,11 @@ from __future__ import annotations
 import re
 
 import pytest
-from admin_api.gateway import gateway_routes
-from admin_api.main import app as admin_app
 
-from app.main import app as main_app
+from app.gateway import gateway_routes
+from app.main import app
 
-ROUTES = gateway_routes(main_app, admin_app)
+ROUTES = gateway_routes(app)
 
 
 def _match(method: str, path: str) -> str | None:
@@ -19,10 +18,9 @@ def _match(method: str, path: str) -> str | None:
 
 
 def test_every_endpoint_is_reachable():
-    for app in (main_app, admin_app):
-        for path, operations in app.openapi()["paths"].items():
-            for method in operations:
-                assert _match(method.upper(), re.sub(r"\{.*?\}", "x1", path)), path
+    for path, operations in app.openapi()["paths"].items():
+        for method in operations:
+            assert _match(method.upper(), re.sub(r"\{.*?\}", "x1", path)), path
     names = [r["name"] for r in ROUTES]
     assert len(names) == len(set(names)) and len(names) > 50
 
@@ -39,7 +37,7 @@ def test_every_endpoint_is_reachable():
         ("GET", "/api/library", "api"),
         ("POST", "/api/agents/1/knowledge", "uploads"),
         ("GET", "/api/agents/1/evals/runs/2", "api"),
-        ("GET", "/api/admin/agents", "admin-api"),
+        ("GET", "/api/admin/agents", None),
         ("GET", "/api/admin/nothing", None),
         ("GET", "/api/me/", None),
         ("PUT", "/api/me", None),

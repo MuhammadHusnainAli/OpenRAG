@@ -14,7 +14,7 @@ import { Portal } from "./Portal";
 const Crash = () => (
   <main className="center"><Empty title="This page stopped working" action={<Button variant="primary" onClick={() => window.location.reload()}>Reload the page</Button>}>Nothing was changed.</Empty></main>
 );
-const router = createBrowserRouter([{ path: "*", element: <Portal />, errorElement: <Crash /> }], { basename: "/admin" });
+const router = createBrowserRouter([{ path: "*", element: <Portal />, errorElement: <Crash /> }]);
 
 const root = document.getElementById("root");
 if (root) {

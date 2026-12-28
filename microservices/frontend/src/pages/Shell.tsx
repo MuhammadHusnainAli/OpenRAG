@@ -1,4 +1,4 @@
-import { Bot, ChartNoAxesColumn, Library, LogOut, MessageSquarePlus, PanelLeft, Settings, Trash2, X } from "lucide-react";
+import { Bot, Library, LogOut, MessageSquarePlus, PanelLeft, Settings, Trash2, X } from "lucide-react";
 import { DropdownMenu as Menu } from "radix-ui";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -64,9 +64,6 @@ function Sidebar({ user, onClose }: { user: User; onClose: () => void }) {
       <NavLink to="/" end className="side-link"><MessageSquarePlus aria-hidden />New chat</NavLink>
       <NavLink to="/agents" className="side-link"><Bot aria-hidden />Agents</NavLink>
       <NavLink to="/library" className="side-link"><Library aria-hidden />Library</NavLink>
-      {(user.role === "admin" || user.is_superuser) && (
-        <a href="/admin/" className="side-link"><ChartNoAxesColumn aria-hidden />Admin</a>
-      )}
       <div className="history">
         {sessions.isPending && <Skeleton lines={5} />}
         {sessions.error && <LoadError error={errorText(sessions.error)} retry={() => sessions.refetch()} />}

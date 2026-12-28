@@ -34,7 +34,8 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends libmagic1 tesseract-ocr tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/*
 
-RUN useradd -m appuser && mkdir -p /data/uploads && chown appuser /data/uploads
+RUN useradd -m appuser && mkdir -p /data/uploads && chown appuser /data/uploads \
+    && install -d -o appuser /gateway
 
 WORKDIR /app
 COPY --from=build /app/.venv ./.venv

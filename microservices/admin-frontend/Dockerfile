@@ -10,9 +10,9 @@ COPY frontend frontend
 COPY admin-frontend admin-frontend
 RUN npm run build --workspace @openrag/admin-frontend
 
-# Serves the portal at /admin/. On its own port it also passes /api on to the admin API.
+# Serves the portal and passes /api on to the admin API.
 FROM nginxinc/nginx-unprivileged:1.29-alpine
 COPY frontend/nginx/security-headers.conf /etc/nginx/security-headers.conf
 COPY admin-frontend/nginx/default.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /app/admin-frontend/dist /usr/share/nginx/html/admin
+COPY --from=build /app/admin-frontend/dist /usr/share/nginx/html
 EXPOSE 8080
